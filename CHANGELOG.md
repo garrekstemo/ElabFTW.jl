@@ -6,6 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- The monthly upstream API check now compares against the highest eLabFTW
+  release by version number. It used `releases/latest`, which returned the
+  5.6.15 backport published after 6.0.5 and filed a false "spec changed"
+  issue (#47).
+
+### Changed
+
+- CI: cancel superseded runs on a PR, and time out test jobs after 30 min.
+- Catch network errors as `HTTP.ConnectError` / `HTTP.TimeoutError`
+  instead of the `HTTP.Exceptions.*` names that HTTP.jl 2 deprecates (both
+  forms work on HTTP.jl 1).
+- Docs environment pins `Documenter = "1"`.
+
 ## [0.3.3] - 2026-10-05
 
 ### Added
@@ -172,6 +189,7 @@ First release.
   CI, and a monthly CI drift check against the vendored upstream OpenAPI spec
   (`upstream/openapi.yaml`, eLabFTW 5.5.12).
 
+[Unreleased]: https://github.com/garrekstemo/ElabFTW.jl/compare/v0.3.3...HEAD
 [0.3.3]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.3.3
 [0.3.2]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.3.2
 [0.3.1]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.3.1

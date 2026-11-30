@@ -4,3 +4,6 @@ ElabFTW = "cc2949f1-737d-51f9-be66-fe7a219205ce"
 
 [sources]
 ElabFTW = {path = ".."}
+
+[compat]
+Documenter = "1"
