@@ -76,7 +76,7 @@ e610_body() = JSON.parse(E610_LAST[].body)
         @test E610_LAST[].method == "POST"
         @test endswith(E610_LAST[].target, "/api/v2/experiments/$id/uploads")
         @test startswith(E610_LAST[].content_type, "application/json")
-        @test e610_body() == Dict("action" => "create_from_string", "real_name" => "fit.json",
+        @test e610_body() == Dict("action" => "createfromstring", "real_name" => "fit.json",
                                   "file_type" => "json", "content" => "{\"k\": 1}")
         up = only(filter(u -> u["id"] == uid, list_experiment_uploads(id)))
         @test up["real_name"] == "fit.json"

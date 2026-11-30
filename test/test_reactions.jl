@@ -179,4 +179,21 @@
         @test_throws NotFoundError update_reaction(:experiments, exp_id, 999999; title="x")
         delete_experiment(exp_id)
     end
+    @testset "quantity basis inferred from unit (live server rule)" begin
+        c = reaction_component(role=:solvent, name="methanol", planned_value=20, planned_unit="mL")
+        @test c["planned_basis"] == "volume"
+        @test !haskey(c, "actual_basis")
+        @test reaction_component(role=:reactant, name="x", planned_unit="mmol", actual_unit="mg",
+                                 planned_basis="amount")["actual_basis"] == "mass"
+        e = create_experiment(title="basis inference")
+        # Raw dicts and NamedTuples get the basis filled in too
+        rid = create_reaction(:experiments, e; title="r",
+            components=[Dict("role" => "solvent", "name" => "MeOH", "planned_value" => 5, "planned_unit" => "mL"),
+                        (role="reactant", name="Zn", planned_value=1, planned_unit="mmol")])
+        comps = get_reaction(:experiments, e, rid)["components"]
+        @test Set(c["planned_basis"] for c in comps) == Set(["volume", "amount"])
+        # An explicit basis that contradicts the unit is still rejected by the server
+        @test_throws ElabFTW.ClientError create_reaction(:experiments, e; title="bad",
+            components=[reaction_component(role=:solvent, name="MeOH", planned_unit="mL", planned_basis="mass")])
+    end
 end

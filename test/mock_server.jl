@@ -1108,7 +1108,7 @@ function route_subresource(state::MockState, method::String, entity::Dict, colle
     end
 
     # Compounds (as subresource on experiments/items)
-    if subresource == "compounds"
+    if subresource == "compounds_links"
         compounds = entity["compounds"]::Vector{Any}
         if n == 0 && method == "GET"
             return json_response(compounds)
@@ -1117,7 +1117,7 @@ function route_subresource(state::MockState, method::String, entity::Dict, colle
             isnothing(compound_id) && return not_found()
             if method == "POST"
                 push!(compounds, Dict{String, Any}("id" => compound_id))
-                return created_response("/api/v2/$collection/$entity_id/compounds/$compound_id")
+                return created_response("/api/v2/$collection/$entity_id/compounds_links/$compound_id")
             end
         end
         return not_found()

@@ -50,10 +50,21 @@ Syncs the client to eLabFTW API v2 6.1.0 (from 6.0.5).
   entries made from it), `color_fg` on `create_category` /
   `update_category`, a `type` filter on `search_extra_fields_keys`, and the
   `"qrsvg"` export format.
+- Reaction components get `planned_basis` / `actual_basis` filled in from
+  their unit when left out. The server assumes `mass` otherwise and rejects
+  e.g. a solvent given in `mL`.
+
+### Fixed
+
+- `link_compound` / `list_compound_links` used `/{entity_type}/{id}/compounds`,
+  which the server rejects; they now use `/compounds_links` as the spec says.
+  Found by a live test on eLabFTW 6.1.0.
 
 ### Changed
 
-- Upstream API snapshot bumped to 6.1.0.
+- Upstream API snapshot bumped to 6.1.0. Where the snapshot and the server
+  disagree, the client follows the server: `create_upload_from_string` sends
+  `action=createfromstring` (the spec says `create_from_string`).
 - The test mock server takes per-feature route hooks from `test/mock_*.jl`
   files, and `Pkg.test(test_args=["reactions"])` runs only the named
   6.1.0 test files.

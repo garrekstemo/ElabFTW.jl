@@ -180,7 +180,7 @@ link_compound(:experiments, 42, 7)
 function link_compound(entity_type::Symbol, entity_id::Int, compound_id::Int)
     _check_enabled()
     etype = String(entity_type)
-    url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds/$compound_id"
+    url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds_links/$compound_id"
     _elabftw_post(url, Dict{String, Any}())
     return nothing
 end
@@ -198,7 +198,7 @@ compounds = list_compound_links(:experiments, 42)
 function list_compound_links(entity_type::Symbol, entity_id::Int)
     _check_enabled()
     etype = String(entity_type)
-    url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds"
+    url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds_links"
     response = _elabftw_request(url)
     return JSON.parse(String(response.body))
 end

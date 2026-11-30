@@ -146,6 +146,17 @@ function _mock_validate_reaction(data::Dict)
         r = get(c, "role", nothing)
         isnothing(r) || r in ("reactant", "reagent", "catalyst", "solvent", "product") ||
             return "invalid role: $r"
+        # Mirrors the server (ReactionParams): basis defaults to "mass", and the
+        # unit (default for the basis) must belong to that basis.
+        units = Dict("g" => "mass", "mg" => "mass", "mL" => "volume", "uL" => "volume",
+                     "mol" => "amount", "mmol" => "amount", "eq" => "equivalents")
+        defaults = Dict("mass" => "g", "volume" => "mL", "amount" => "mol", "equivalents" => "eq")
+        for phase in ("planned", "actual")
+            basis = get(c, "$(phase)_basis", "mass")
+            haskey(defaults, basis) || return "Invalid material form or quantity basis."
+            unit = get(c, "$(phase)_unit", defaults[basis])
+            get(units, unit, nothing) == basis || return "The quantity unit does not match its basis."
+        end
     end
     return nothing
 end

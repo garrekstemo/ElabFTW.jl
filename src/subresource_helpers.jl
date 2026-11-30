@@ -76,7 +76,7 @@ function _elabftw_upload_grouped(url::String, filepath::String, comment::String,
     end
 end
 
-# POST /{entity_type}/{id}/uploads with JSON action=create_from_string.
+# POST /{entity_type}/{id}/uploads with JSON action=createfromstring.
 const _UPLOAD_ENTITY_TYPES = (:experiments, :items, :experiments_templates, :items_types)
 const _UPLOAD_STRING_FILE_TYPES = ("chemjson", "json", "mol", "png", "rxn", "xlsx")
 
@@ -94,7 +94,7 @@ function _create_upload_from_string(entity_type::Symbol, id::Int;
         throw(ArgumentError("create_upload_from_string: file_type must be one of $(join(_UPLOAD_STRING_FILE_TYPES, ", ")); got \"$ft\""))
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads"
     payload = Dict{String, Any}(
-        "action" => "create_from_string",
+        "action" => "createfromstring",
         "real_name" => String(real_name),
         "file_type" => ft,
         "content" => String(content),

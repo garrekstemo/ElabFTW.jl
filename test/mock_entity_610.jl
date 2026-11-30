@@ -191,7 +191,7 @@ push!(MOCK_SUBRESOURCE_HOOKS, function (state, method, entity, collection, entit
         ct = HTTP.header(req, "Content-Type", "")
         if startswith(ct, "application/json")
             data = parse_json_body(req)
-            get(data, "action", "") == "create_from_string" || return nothing
+            get(data, "action", "") == "createfromstring" || return nothing
             all(k -> haskey(data, k), ("real_name", "file_type", "content")) ||
                 return HTTP.Response(400, "real_name, file_type and content are required")
             data["file_type"] in E610_FILE_TYPES ||

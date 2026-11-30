@@ -209,8 +209,10 @@ end
     create_upload_from_string(entity_type::Symbol, id::Int; real_name, file_type, content, group_id=nothing) -> Int
 
 Create an attachment from a string instead of a local file
-(`POST /{entity_type}/{id}/uploads` with `action=create_from_string`, eLabFTW
-6.1.0). Returns the new upload ID.
+(`POST /{entity_type}/{id}/uploads` with `action=createfromstring`, eLabFTW
+6.1.0). Returns the new upload ID. The 6.1.0 OpenAPI spec spells the action
+`create_from_string`, but the server only accepts `createfromstring`
+(checked against makimono, 2026-11-30).
 
 # Arguments
 - `entity_type::Symbol` — `:experiments`, `:items`, `:experiments_templates`, or `:items_types`

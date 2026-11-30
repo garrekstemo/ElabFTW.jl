@@ -22,12 +22,39 @@ function _check_reaction_role(fname::String, role)
     return r
 end
 
+# Quantity unit -> basis, as the server's ReactionParams::UNITS defines them.
+const _REACTION_UNIT_BASIS = Dict(
+    "g" => "mass", "mg" => "mass", "mL" => "volume", "uL" => "volume",
+    "mol" => "amount", "mmol" => "amount", "eq" => "equivalents",
+)
+
+# The server assumes `mass` when a component has no `planned_basis` /
+# `actual_basis` and rejects a unit of another basis ("The quantity unit does
+# not match its basis."). Fill in the basis implied by the unit when it is
+# missing, so `planned_unit="mL"` alone works.
+function _infer_reaction_basis!(c::AbstractDict)
+    for phase in ("planned", "actual")
+        ukey, bkey = "$(phase)_unit", "$(phase)_basis"
+        unit = get(c, ukey, get(c, Symbol(ukey), nothing))
+        (isnothing(unit) || haskey(c, bkey) || haskey(c, Symbol(bkey))) && continue
+        basis = get(_REACTION_UNIT_BASIS, String(unit), nothing)
+        isnothing(basis) || (c[c isa AbstractDict{String} ? bkey : Symbol(bkey)] = basis)
+    end
+    return c
+end
+
 function _check_reaction_components(fname::String, components)
+    out = Any[]
     for c in components
         role = c isa NamedTuple ? get(c, :role, nothing) : get(c, "role", get(c, :role, nothing))
         isnothing(role) || _check_reaction_role(fname, role)
+        if c isa NamedTuple
+            c = Dict{String, Any}(String(k) => v for (k, v) in pairs(c))
+        end
+        c isa AbstractDict && _infer_reaction_basis!(c)
+        push!(out, c)
     end
-    return collect(components)
+    return out
 end
 
 # Random RFC 4122 version-4 UUID, without a UUIDs.jl dependency.
@@ -61,6 +88,9 @@ forwarded verbatim. Commonly used:
   (`"mass"`, `"volume"`, `"amount"`, `"equivalents"`)
 - Actual quantity — `actual_value` with `actual_unit` (no `"eq"`) and
   `actual_basis` (no `"equivalents"`)
+- The basis can be left out: it is filled in from the unit (`"mL"` gives
+  `"volume"`, `"mmol"` gives `"amount"`, ...). The server would otherwise
+  assume `"mass"` and reject any non-mass unit.
 - `component_key` — a UUID, stable within the reaction. When omitted, this
   helper generates a random one, so you can refer to the component (for
   example as `reference_component_key`) before the reaction exists. Pass
@@ -90,6 +120,7 @@ function reaction_component(; role::Union{AbstractString, Symbol},
     for (k, v) in kwargs
         c[String(k)] = v
     end
+    _infer_reaction_basis!(c)
     haskey(c, "component_key") || (c["component_key"] = _uuid4())
     isnothing(c["component_key"]) && delete!(c, "component_key")
     return c

@@ -42,9 +42,7 @@ client (`elabftw/elabapi-python`).
 
 ## Bugs & known issues
 
-- [ ] Check `link_compound` / `list_compound_links` against a live server:
-      they call `/{entity_type}/{id}/compounds`, but the 6.0.5 and 6.1.0
-      specs name the path `/compounds_links`. The mock mirrors the client.
+_None open._
 
 ## Docs & infra
 
