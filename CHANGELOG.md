@@ -60,6 +60,11 @@ Syncs the client to eLabFTW API v2 6.1.0 (from 6.0.5).
 
 ### Fixed
 
+- `update_compound` sent hazard flags (`is_toxic=1`, ...) as numbers. The
+  server only treats the string `"on"` as set on PATCH, so every flag sent
+  this way was silently stored as 0, which cleared any flag you meant to
+  set. Flags are now sent as `"on"` / `"off"`, and `true` / `false` work
+  too. Found on a live eLabFTW 6.1.0 server.
 - `link_compound` / `list_compound_links` used `/{entity_type}/{id}/compounds`,
   which the server rejects; they now use `/compounds_links` as the spec says.
   Found by a live test on eLabFTW 6.1.0.

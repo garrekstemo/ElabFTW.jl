@@ -67,3 +67,15 @@ end
     # No unique identifier sent: no extra request, no warning
     @test_logs create_compound(name="no identifiers")
 end
+
+@testset "update_compound sends hazard flags as on/off" begin
+    id = create_compound(name="flag test")
+    @test update_compound(id; is_toxic=1, is_flammable=true)["is_toxic"] == 1
+    c = get_compound(id)
+    @test c["is_toxic"] == 1 && c["is_flammable"] == 1
+    update_compound(id; is_toxic=0, is_flammable=false)
+    c = get_compound(id)
+    @test c["is_toxic"] == 0 && c["is_flammable"] == 0
+    @test_throws ArgumentError update_compound(id; is_toxic=2)
+    @test update_compound(id; name="renamed")["name"] == "renamed"
+end

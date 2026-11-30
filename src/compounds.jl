@@ -122,17 +122,20 @@ end
 """
     update_compound(id::Int; kwargs...) -> Dict
 
-Update a compound's fields. All keyword arguments are forwarded verbatim
-to the server — there are ~30 accepted fields so an open interface is
-more practical than a full kwarg enumeration.
+Update a compound's fields. Keyword arguments are forwarded to the server
+(there are ~30 accepted fields, so an open interface is more practical than
+a full kwarg enumeration), except that hazard flags are converted as below.
 
 Commonly updated fields:
 - `name::String`, `cas_number::String`, `smiles::String`, `inchi::String`
 - `inchi_key::String`, `iupac_name::String`, `molecular_formula::String`
 - `pubchem_cid::Int`
-- Hazard flags (`0` or `1`): `is_corrosive`, `is_flammable`, `is_toxic`,
-  `is_explosive`, `is_oxidising`, `is_radioactive`, `is_hazardous2env`,
-  `is_hazardous2health`, `is_serious_health_hazard`, ...
+- Hazard flags (`true`/`false` or `1`/`0`): `is_corrosive`, `is_flammable`,
+  `is_toxic`, `is_explosive`, `is_oxidising`, `is_radioactive`,
+  `is_hazardous2env`, `is_hazardous2health`, `is_serious_health_hazard`, ...
+  On PATCH the server only treats the string `"on"` as set and stores
+  anything else, `1` and `true` included, as `0`. This function sends
+  `"on"` / `"off"` for you.
 - `ghs_signal_word`, `ghs_statements` (codes), `canread_base`, `canwrite_base`,
   `canread`, `canwrite` — see [`create_compound`](@ref) for their meaning.
 
@@ -155,10 +158,21 @@ update_compound(42; name="Caffeine (verified)", is_toxic=1)
 function update_compound(id::Int; kwargs...)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds/$id"
-    payload = Dict{String, Any}(String(k) => v for (k, v) in kwargs)
+    payload = Dict{String, Any}(String(k) => _compound_patch_value(String(k), v) for (k, v) in kwargs)
     isempty(payload) && return get_compound(id)
     response = _elabftw_patch(url, payload)
     return JSON.parse(String(response.body))
+end
+
+# eLabFTW 6.1 CompoundParams runs every `is_*` flag through
+# Filter::onToBinary on PATCH: only "on" becomes 1, so a plain 1/true would
+# silently clear the flag. (Create takes booleans, so create_compound is fine.)
+function _compound_patch_value(key::String, v)
+    startswith(key, "is_") || return v
+    v isa AbstractString && return v
+    v isa Bool && return v ? "on" : "off"
+    v isa Integer && v in (0, 1) && return v == 1 ? "on" : "off"
+    throw(ArgumentError("update_compound: $key must be true/false or 1/0; got $(repr(v))"))
 end
 
 """
