@@ -58,12 +58,28 @@
     delete_compound(cid)
 end
 
-@testset "create_compound warns when it matches an existing compound" begin
+@testset "create_compound refuses to overwrite an existing compound" begin
     first_id = create_compound(name="Methanol", cas_number="67-56-1-upsert-test")
+    update_compound(first_id; molecular_weight=32.04, is_flammable=true)
+    err = try
+        create_compound(name="renamed by mistake", cas_number="67-56-1-upsert-test"); nothing
+    catch e
+        e
+    end
+    @test err isa ArgumentError
+    @test occursin("compound $first_id", err.msg) && occursin("overwrite_existing", err.msg)
+    c = get_compound(first_id)   # untouched
+    @test c["name"] == "Methanol" && c["molecular_weight"] == 32.04 && c["is_flammable"] == 1
+    # A partial match is not a match
+    id2 = create_compound(name="other", cas_number="67-56")
+    @test id2 != first_id
+    # Opting in reaches the server, which overwrites; the warning says so
     second_id = @test_logs (:warn, r"matched existing compound") create_compound(
-        name="renamed by mistake", cas_number="67-56-1-upsert-test")
+        name="renamed on purpose", cas_number="67-56-1-upsert-test", overwrite_existing=true)
     @test second_id == first_id
-    @test get_compound(first_id)["name"] == "renamed by mistake"
+    c = get_compound(first_id)
+    @test c["name"] == "renamed on purpose" && c["molecular_weight"] == 0.0 && c["is_flammable"] == 0
+    @test any(x -> x["id"] == first_id, list_compounds(q="67-56-1-upsert-test"))
     # No unique identifier sent: no extra request, no warning
     @test_logs create_compound(name="no identifiers")
 end

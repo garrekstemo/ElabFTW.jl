@@ -1,18 +1,22 @@
 # Compound CRUD and linking
 
 """
-    list_compounds(; limit=20, offset=0) -> Vector{Dict}
+    list_compounds(; limit=20, offset=0, q=nothing) -> Vector{Dict}
 
-List compounds in eLabFTW.
+List compounds in eLabFTW. `q` is a text search over the names,
+identifiers (CAS, InChIKey, PubChem CID, ...), formula and GHS codes.
 
 # Example
 ```julia
 compounds = list_compounds()
+list_compounds(q="67-56-1")
 ```
 """
-function list_compounds(; limit::Int=20, offset::Int=0)
+function list_compounds(; limit::Int=20, offset::Int=0,
+                        q::Union{AbstractString, Nothing}=nothing)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds?limit=$limit&offset=$offset"
+    isnothing(q) || (url *= "&q=" * HTTP.escapeuri(String(q)))
     response = _elabftw_request(url)
     return JSON.parse(String(response.body))
 end
@@ -53,20 +57,35 @@ id = create_compound(name="Benzene", cas_number="71-43-2",
 
 To pull metadata straight from PubChem, use [`import_compound`](@ref).
 
-!!! warning "Existing compounds are overwritten, not duplicated"
-    If an identifier the server treats as unique (`cas_number`, `inchi_key`,
-    `pubchem_cid`, ...) matches an existing compound, the server returns that
-    compound's ID and overwrites its fields, name included, with the values
-    you sent. `create_compound` logs a warning when this happens. Check
-    [`list_compounds`](@ref) first if the compound may already exist.
+!!! warning "The server overwrites an existing compound instead of failing"
+    Compounds are shared across the whole instance. If an identifier the
+    server treats as unique (`cas_number`, `inchi_key`, `pubchem_cid`, ...)
+    matches an existing compound you can edit, eLabFTW 6.1 does not create a
+    new one: it returns the existing ID and overwrites that compound. It sets
+    the name and the other values you sent, resets `molecular_weight` to 0,
+    and clears every `is_*` hazard flag you did not set, even ones the
+    request never mentioned. Compounds have no revision history, so this
+    can't be undone.
+
+    So `create_compound` first searches for each identifier you pass, and
+    throws an `ArgumentError` naming the existing compound if one matches.
+    Use that compound's ID (e.g. with [`link_compound`](@ref)) or edit it
+    with [`update_compound`](@ref). Pass `overwrite_existing=true` only if
+    you really mean to overwrite it. A warning is still logged if the
+    server reports a compound it had already (e.g. one your search could
+    not see).
+
+    The server also ignores `molecular_weight` on create, so set it
+    afterwards with [`update_compound`](@ref).
 """
-function create_compound(; name::AbstractString, kwargs...)
+function create_compound(; name::AbstractString, overwrite_existing::Bool=false, kwargs...)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds"
     payload = Dict{String, Any}("name" => String(name))
     for (k, v) in kwargs
         payload[String(k)] = v
     end
+    overwrite_existing || _refuse_existing_compound(payload)
     response = _elabftw_post(url, payload)
     id = _parse_id_from_response(response)
     any(k -> k in _COMPOUND_UNIQUE_KEYS, keys(payload)) && _warn_if_compound_upserted(id, payload)
@@ -84,6 +103,25 @@ const _COMPOUND_UNIQUE_KEYS = Set([
     "pharos_ligand_id", "pubchem_cid", "rxcui", "unii", "wikidata", "wikipedia",
 ])
 
+# Pre-flight: find a readable compound that matches any unique identifier in
+# `payload` exactly, and refuse to send the create that would overwrite it.
+function _refuse_existing_compound(payload::Dict)
+    for key in sort([k for k in keys(payload) if k in _COMPOUND_UNIQUE_KEYS])
+        val = strip(string(payload[key]))
+        isempty(val) && continue
+        for c in list_compounds(q=val, limit=100)
+            existing = get(c, key, nothing)
+            (isnothing(existing) || strip(string(existing)) != val) && continue
+            throw(ArgumentError(
+                "create_compound: compound $(c["id"]) (\"$(get(c, "name", ""))\") already has " *
+                "$key = $val. Creating would overwrite that shared compound (name, " *
+                "molecular weight, hazard flags). Use compound $(c["id"]) instead, or pass " *
+                "overwrite_existing=true if you really mean to overwrite it."))
+        end
+    end
+    return nothing
+end
+
 function _warn_if_compound_upserted(id::Int, payload::Dict)
     c = try
         get_compound(id)
@@ -96,8 +134,9 @@ function _warn_if_compound_upserted(id::Int, payload::Dict)
     if modified - created > Dates.Second(60)
         keys_sent = join(sort([k for k in keys(payload) if k in _COMPOUND_UNIQUE_KEYS]), ", ")
         @warn "create_compound matched existing compound $id (created $(c["created_at"])) " *
-              "by a unique identifier ($keys_sent). The server updated that compound " *
-              "with the fields you sent, including its name, instead of creating a new one."
+              "by a unique identifier ($keys_sent). Instead of creating a new compound, the " *
+              "server overwrote that one: name and the fields you sent, molecular weight " *
+              "reset to 0, and unset hazard flags cleared."
     end
     return nothing
 end

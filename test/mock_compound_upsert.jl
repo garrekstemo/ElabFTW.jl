@@ -1,6 +1,7 @@
 # POST /compounds with a unique identifier that already exists: like the real
-# server (Compounds::create catching the duplicate key), return the existing
-# compound and overwrite its fields with the non-empty values sent.
+# server (Compounds::create catching the duplicate key, then upsertCompound),
+# return the existing compound and overwrite it: the non-empty values sent,
+# molecular_weight reset to 0, and every hazard flag not sent cleared.
 push!(MOCK_ROUTE_HOOKS, function (state, method, rest, req)
     (method == "POST" && rest == ["compounds"]) || return nothing
     data = parse_json_body(req)
@@ -15,6 +16,10 @@ push!(MOCK_ROUTE_HOOKS, function (state, method, rest, req)
     isnothing(existing) && return nothing
     for (k, v) in data
         (isnothing(v) || v == "") || (existing[k] = v)
+    end
+    existing["molecular_weight"] = 0.0
+    for k in collect(keys(existing))
+        startswith(k, "is_") && !haskey(data, k) && (existing[k] = 0)
     end
     get!(existing, "created_at", "2025-09-10 13:39:59")
     existing["modified_at"] = Dates.format(Dates.now(), "yyyy-mm-dd HH:MM:SS")
@@ -35,4 +40,19 @@ push!(MOCK_ROUTE_HOOKS, function (state, method, rest, req)
     get!(c, "created_at", "2025-09-10 13:39:59")
     c["modified_at"] = Dates.format(Dates.now(), "yyyy-mm-dd HH:MM:SS")
     return json_response(entity_view(c))
+end)
+
+# GET /compounds?q=...: text search over name and identifiers (TEXT_SEARCH_SQL).
+push!(MOCK_ROUTE_HOOKS, function (state, method, rest, req)
+    (method == "GET" && rest == ["compounds"]) || return nothing
+    params = parse_query(req.target)
+    q = get(params, "q", nothing)
+    isnothing(q) && return nothing
+    ql = lowercase(q)
+    hits = [entity_view(c) for c in values(state.collections["compounds"])
+            if get(c, "state", 1) == 1 &&
+               any(k -> occursin(ql, lowercase(string(something(get(c, k, nothing), "")))),
+                   ("name", "cas_number", "inchi_key", "pubchem_cid", "smiles", "molecular_formula"))]
+    sort!(hits; by=c -> c["id"])
+    return json_response(hits[1:min(end, parse(Int, get(params, "limit", "20")))])
 end)
