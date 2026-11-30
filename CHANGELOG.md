@@ -6,9 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.0] - 2026-11-30
 
 Syncs the client to eLabFTW API v2 6.1.0 (from 6.0.5).
+
+Minor version bump because `create_compound` now throws when a compound with
+the same CAS, InChIKey or other unique identifier exists, where it used to
+overwrite it. Pass `overwrite_existing=true` to keep the old behavior.
 
 ### Added
 
@@ -259,7 +263,7 @@ First release.
   CI, and a monthly CI drift check against the vendored upstream OpenAPI spec
   (`upstream/openapi.yaml`, eLabFTW 5.5.12).
 
-[Unreleased]: https://github.com/garrekstemo/ElabFTW.jl/compare/v0.3.3...HEAD
+[0.4.0]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.4.0
 [0.3.3]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.3.3
 [0.3.2]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.3.2
 [0.3.1]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.3.1
