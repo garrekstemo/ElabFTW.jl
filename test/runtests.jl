@@ -5,14 +5,21 @@ using Aqua
 
 include("mock_server.jl")
 
+# `Pkg.test(test_args=["reactions"])` runs only the named new-feature test files.
+const RUN_ALL = isempty(ARGS)
+want(name) = RUN_ALL || name in ARGS
+maybe_include(name) = want(name) && isfile(joinpath(@__DIR__, "test_$(name).jl")) && include("test_$(name).jl")
+
 @testset "ElabFTW.jl" begin
 
-    @testset "Code quality (Aqua.jl)" begin
-        Aqua.test_all(ElabFTW; deps_compat=(check_extras=false,))
+    if RUN_ALL
+        @testset "Code quality (Aqua.jl)" begin
+            Aqua.test_all(ElabFTW; deps_compat=(check_extras=false,))
+        end
+        # Pure tests (no HTTP server needed)
+        include("test_pure.jl")
+        include("test_printing.jl")
     end
-    # Pure tests (no HTTP server needed)
-    include("test_pure.jl")
-    include("test_printing.jl")
 
     # Start mock HTTP server (global so test files can queue failures on it)
     global mock = start_mock_server()
@@ -24,20 +31,26 @@ include("mock_server.jl")
     )
 
     try
-        include("test_provenance.jl")
-        include("test_experiments.jl")
-        include("test_items.jl")
-        include("test_comments.jl")
-        include("test_templates.jl")
-        include("test_team.jl")
-        include("test_events.jl")
-        include("test_compounds.jl")
-        include("test_storage.jl")
-        include("test_revisions.jl")
-        include("test_actions.jl")
-        include("test_utility.jl")
-        include("test_batch.jl")
-        include("test_errors.jl")
+        if RUN_ALL
+            include("test_provenance.jl")
+            include("test_experiments.jl")
+            include("test_items.jl")
+            include("test_comments.jl")
+            include("test_templates.jl")
+            include("test_team.jl")
+            include("test_events.jl")
+            include("test_compounds.jl")
+            include("test_storage.jl")
+            include("test_revisions.jl")
+            include("test_actions.jl")
+            include("test_utility.jl")
+            include("test_batch.jl")
+            include("test_errors.jl")
+        end
+        # eLabFTW 6.1.0 surface
+        for name in ("reactions", "groups", "ghs", "recurrences", "search_610", "entity_610")
+            maybe_include(name)
+        end
     finally
         stop_mock_server(mock.server)
         rm(cache_dir; recursive=true, force=true)

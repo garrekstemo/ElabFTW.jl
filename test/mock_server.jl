@@ -372,7 +372,21 @@ function maybe_inject(state::MockState, path::String)
     return resp
 end
 
+# Extension hooks for feature-specific mock files (test/mock_*.jl, auto-included
+# at the end of this file). Each hook returns an HTTP.Response to handle the
+# request, or `nothing` to fall through to the built-in routes.
+#   route hook:       (state, method, rest, req) -> Response | nothing
+#   subresource hook: (state, method, entity, collection, entity_id, subresource, rest, req) -> Response | nothing
+#   list hook:        (collection, req, entities) -> entities   (entity list GET, before sort/paging)
+const MOCK_ROUTE_HOOKS = Function[]
+const MOCK_SUBRESOURCE_HOOKS = Function[]
+const MOCK_LIST_HOOKS = Function[]
+
 function route(state::MockState, method::String, rest::Vector{String}, req::HTTP.Request)
+    for h in MOCK_ROUTE_HOOKS
+        r = h(state, method, rest, req)
+        isnothing(r) || return r
+    end
     n = length(rest)
 
     # /api/v2/info
@@ -477,6 +491,9 @@ function route(state::MockState, method::String, rest::Vector{String}, req::HTTP
             if !isnothing(query) && !isempty(query)
                 q_lower = lowercase(query)
                 entities = filter(e -> occursin(q_lower, lowercase(get(e, "title", ""))), entities)
+            end
+            for h in MOCK_LIST_HOOKS
+                entities = h(collection, req, entities)
             end
             sort!(entities; by=e -> e["id"], rev=true)
             start_idx = offset + 1
@@ -847,6 +864,10 @@ end
 
 function route_subresource(state::MockState, method::String, entity::Dict, collection::String,
     entity_id::Int, subresource::String, rest::Vector{String}, req::HTTP.Request)
+    for h in MOCK_SUBRESOURCE_HOOKS
+        r = h(state, method, entity, collection, entity_id, subresource, rest, req)
+        isnothing(r) || return r
+    end
     n = length(rest)
 
     # Tags subresource: returns an array of tag OBJECTS (the entity's own
@@ -1219,4 +1240,10 @@ end
 
 function stop_mock_server(server)
     close(server)
+end
+
+# Feature-specific mock routes register hooks from their own files.
+for f in sort(filter(f -> startswith(f, "mock_") && f != "mock_server.jl" && endswith(f, ".jl"),
+                     readdir(@__DIR__)))
+    include(joinpath(@__DIR__, f))
 end
