@@ -52,6 +52,13 @@ id = create_compound(name="Benzene", cas_number="71-43-2",
 ```
 
 To pull metadata straight from PubChem, use [`import_compound`](@ref).
+
+!!! warning "Existing compounds are overwritten, not duplicated"
+    If an identifier the server treats as unique (`cas_number`, `inchi_key`,
+    `pubchem_cid`, ...) matches an existing compound, the server returns that
+    compound's ID and overwrites its fields, name included, with the values
+    you sent. `create_compound` logs a warning when this happens. Check
+    [`list_compounds`](@ref) first if the compound may already exist.
 """
 function create_compound(; name::AbstractString, kwargs...)
     _check_enabled()
@@ -61,7 +68,43 @@ function create_compound(; name::AbstractString, kwargs...)
         payload[String(k)] = v
     end
     response = _elabftw_post(url, payload)
-    return _parse_id_from_response(response)
+    id = _parse_id_from_response(response)
+    any(k -> k in _COMPOUND_UNIQUE_KEYS, keys(payload)) && _warn_if_compound_upserted(id, payload)
+    return id
+end
+
+# Identifiers the server treats as unique (Compounds::UNIQUE_KEYS in eLabFTW
+# 6.1). Creating a compound with one that already exists does not fail: the
+# server returns the existing compound and overwrites its fields (name
+# included) with the non-empty values sent.
+const _COMPOUND_UNIQUE_KEYS = Set([
+    "cas_number", "chebi_id", "chembl_id", "dea_number", "drugbank_id",
+    "dsstox_id", "ec_number", "hmdb_id", "inchi_key", "kegg_id",
+    "metabolomics_wb_id", "nci_code", "nikkaji_number", "pharmgkb_id",
+    "pharos_ligand_id", "pubchem_cid", "rxcui", "unii", "wikidata", "wikipedia",
+])
+
+function _warn_if_compound_upserted(id::Int, payload::Dict)
+    c = try
+        get_compound(id)
+    catch
+        return nothing
+    end
+    created = _parse_elab_datetime(get(c, "created_at", nothing))
+    modified = _parse_elab_datetime(get(c, "modified_at", nothing))
+    (isnothing(created) || isnothing(modified)) && return nothing
+    if modified - created > Dates.Second(60)
+        keys_sent = join(sort([k for k in keys(payload) if k in _COMPOUND_UNIQUE_KEYS]), ", ")
+        @warn "create_compound matched existing compound $id (created $(c["created_at"])) " *
+              "by a unique identifier ($keys_sent). The server updated that compound " *
+              "with the fields you sent, including its name, instead of creating a new one."
+    end
+    return nothing
+end
+
+function _parse_elab_datetime(s)
+    s isa AbstractString || return nothing
+    return tryparse(Dates.DateTime, replace(first(s, 19), " " => "T"))
 end
 
 """

@@ -50,6 +50,10 @@ Syncs the client to eLabFTW API v2 6.1.0 (from 6.0.5).
   entries made from it), `color_fg` on `create_category` /
   `update_category`, a `type` filter on `search_extra_fields_keys`, and the
   `"qrsvg"` export format.
+- `create_compound` warns when the server matched an existing compound by
+  a unique identifier (CAS number, InChIKey, PubChem CID, ...). The server
+  then returns that compound and overwrites its fields, name included,
+  instead of creating a new one.
 - Reaction components get `planned_basis` / `actual_basis` filled in from
   their unit when left out. The server assumes `mass` otherwise and rejects
   e.g. a solvent given in `mL`.

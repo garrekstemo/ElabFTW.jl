@@ -57,3 +57,13 @@
 
     delete_compound(cid)
 end
+
+@testset "create_compound warns when it matches an existing compound" begin
+    first_id = create_compound(name="Methanol", cas_number="67-56-1-upsert-test")
+    second_id = @test_logs (:warn, r"matched existing compound") create_compound(
+        name="renamed by mistake", cas_number="67-56-1-upsert-test")
+    @test second_id == first_id
+    @test get_compound(first_id)["name"] == "renamed by mistake"
+    # No unique identifier sent: no extra request, no warning
+    @test_logs create_compound(name="no identifiers")
+end
