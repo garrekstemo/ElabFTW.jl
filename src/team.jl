@@ -113,13 +113,15 @@ function _statuslike_path(kind::Symbol, entity_type::Symbol)
 end
 
 function _statuslike_create(kind::Symbol, entity_type::Symbol, title::String,
-                            color::String)
+                            color::String; color_fg::Union{String, Nothing}=nothing)
     _check_enabled()
     url = _statuslike_path(kind, entity_type)
     # POST uses `name`; GET/PATCH use `title`. Translate.
     payload = Dict{String, Any}("name" => title)
     # Server rejects empty `color` with HTTP 400, so only send when given.
     isempty(color) || (payload["color"] = color)
+    # `color_fg` (text color) exists on categories only (6.1.0 categorylike).
+    isnothing(color_fg) || (payload["color_fg"] = color_fg)
     response = _elabftw_post(url, payload)
     return _parse_id_from_response(response)
 end
@@ -133,14 +135,21 @@ end
 
 function _statuslike_update(kind::Symbol, entity_type::Symbol, id::Int;
                             title::Union{String, Nothing}=nothing,
-                            color::Union{String, Nothing}=nothing)
+                            color::Union{String, Nothing}=nothing,
+                            color_fg::Union{String, Nothing}=nothing)
     _check_enabled()
-    all(isnothing, (title, color)) &&
-        throw(ArgumentError("update_*: specify at least one of title, color"))
+    if kind === :category
+        all(isnothing, (title, color, color_fg)) &&
+            throw(ArgumentError("update_*: specify at least one of title, color, color_fg"))
+    else
+        all(isnothing, (title, color)) &&
+            throw(ArgumentError("update_*: specify at least one of title, color"))
+    end
     url = "$(_statuslike_path(kind, entity_type))/$id"
     payload = Dict{String, Any}()
     isnothing(title) || (payload["title"] = title)
     isnothing(color) || (payload["color"] = color)
+    isnothing(color_fg) || (payload["color_fg"] = color_fg)
     response = _elabftw_patch(url, payload)
     return JSON.parse(String(response.body))
 end
@@ -153,7 +162,7 @@ function _statuslike_delete(kind::Symbol, entity_type::Symbol, id::Int)
 end
 
 """
-    create_category(entity_type::Symbol; title, color="") -> Int
+    create_category(entity_type::Symbol; title, color="", color_fg=nothing) -> Int
 
 Create a new category. `entity_type` is `:experiments` or `:items`.
 Returns the new category ID.
@@ -161,17 +170,21 @@ Returns the new category ID.
 # Arguments
 - `title::String` — Category name
 - `color::String` — 6-char hex (no leading `#`), e.g. `"2ecc71"`
+- `color_fg::String` — text color, 6-char hex without `#` (eLabFTW 6.1.0).
+  Omitted, the server uses `"ffffff"`.
 
 # Example
 ```julia
 create_category(:experiments; title="Draft", color="999999")
+create_category(:items; title="Hazardous", color="f1c40f", color_fg="000000")
 ```
 
 # Throws
 - `ArgumentError` — `entity_type` is not `:experiments` or `:items`.
 """
-create_category(entity_type::Symbol; title::String, color::String="") =
-    _statuslike_create(:category, entity_type, title, color)
+create_category(entity_type::Symbol; title::String, color::String="",
+                color_fg::Union{String, Nothing}=nothing) =
+    _statuslike_create(:category, entity_type, title, color; color_fg=color_fg)
 
 """
     get_category(entity_type::Symbol, id::Int) -> Dict
@@ -182,18 +195,19 @@ get_category(entity_type::Symbol, id::Int) =
     _statuslike_get(:category, entity_type, id)
 
 """
-    update_category(entity_type::Symbol, id::Int; title=nothing, color=nothing) -> Dict
+    update_category(entity_type::Symbol, id::Int; title=nothing, color=nothing, color_fg=nothing) -> Dict
 
-Update a category's title and/or color. At least one field must be provided.
-Returns the updated category.
+Update a category's title, color, and/or text color (`color_fg`, eLabFTW
+6.1.0). At least one field must be provided. Returns the updated category.
 
 # Throws
 - `ArgumentError` — no fields provided, or `entity_type` invalid.
 """
 update_category(entity_type::Symbol, id::Int;
                 title::Union{String, Nothing}=nothing,
-                color::Union{String, Nothing}=nothing) =
-    _statuslike_update(:category, entity_type, id; title=title, color=color)
+                color::Union{String, Nothing}=nothing,
+                color_fg::Union{String, Nothing}=nothing) =
+    _statuslike_update(:category, entity_type, id; title=title, color=color, color_fg=color_fg)
 
 """
     delete_category(entity_type::Symbol, id::Int)

@@ -108,7 +108,10 @@ duplicate_item(id::Int; copy_files::Bool=false, link_to_original::Bool=true) =
 """
     list_items(; limit, offset, order, sort,
                cat, owner, state, status, scope,
-               related, related_origin, full) -> Vector{Dict}
+               related, related_origin, full,
+               compound, extra_fields, reaction_q, reaction_structure,
+               reaction_structure_type, reaction_exact, reaction_role,
+               reaction_compound, reaction_item, reaction_key) -> Vector{Dict}
 
 List items (resources) from eLabFTW with pagination, sorting, and filtering.
 
@@ -124,6 +127,10 @@ List items (resources) from eLabFTW with pagination, sorting, and filtering.
 - `scope::Int` — 1 self, 2 team, 3 everything
 - `related::Int` + `related_origin::Symbol` — restrict to items linked to this entity
 - `full::Int` — `1` returns all columns of each entry; `0` or omitted returns default columns
+- `compound`, `extra_fields`, `reaction_q`, `reaction_structure`,
+  `reaction_structure_type`, `reaction_exact`, `reaction_role`,
+  `reaction_compound`, `reaction_item`, `reaction_key` — eLabFTW 6.1.0
+  filters and custom-field columns; see [`list_experiments`](@ref).
 
 # Examples
 ```julia
@@ -132,7 +139,13 @@ list_items(state=2)                # archived items
 list_items(cat=[104, 107])         # instruments + samples (QPS Lab)
 list_items(related=17, related_origin=:experiments)
 list_items(full=1)                 # all columns
+list_items(compound=12)            # items linked to compound 12
+list_items(extra_fields=["Lot"])   # adds extra_fields_values["Lot"]
 ```
+
+# Throws
+- `ArgumentError` — more than 20 `extra_fields`, an unknown `reaction_role` or
+  `reaction_structure_type`, or a malformed `reaction_key`.
 """
 function list_items(;
     limit::Int = 20,
@@ -147,21 +160,40 @@ function list_items(;
     related::Union{Int, Nothing} = nothing,
     related_origin::Union{Symbol, Nothing} = nothing,
     full::Union{Int, Nothing} = nothing,
+    compound::Union{Int, Nothing} = nothing,
+    extra_fields::Vector{String} = String[],
+    reaction_q::Union{String, Nothing} = nothing,
+    reaction_structure::Union{String, Nothing} = nothing,
+    reaction_structure_type::Union{Symbol, String, Nothing} = nothing,
+    reaction_exact::Bool = false,
+    reaction_role::Union{Symbol, String, Nothing} = nothing,
+    reaction_compound::Union{Int, Nothing} = nothing,
+    reaction_item::Union{Int, Nothing} = nothing,
+    reaction_key::Union{String, Nothing} = nothing,
 )
     return _list_entities("items";
         limit=limit, offset=offset, order=order, sort=sort,
         cat=cat, owner=owner, state=state, status=status, scope=scope,
-        related=related, related_origin=related_origin, full=full)
+        related=related, related_origin=related_origin, full=full,
+        compound=compound, extra_fields=extra_fields,
+        reaction_q=reaction_q, reaction_structure=reaction_structure,
+        reaction_structure_type=reaction_structure_type, reaction_exact=reaction_exact,
+        reaction_role=reaction_role, reaction_compound=reaction_compound,
+        reaction_item=reaction_item, reaction_key=reaction_key)
 end
 
 """
     search_items(; query, tags, limit, offset, order, sort,
                  cat, owner, state, status, scope, extended,
-                 related, related_origin, full) -> Vector{Dict}
+                 related, related_origin, full,
+                 compound, extra_fields, reaction_q, reaction_structure,
+                 reaction_structure_type, reaction_exact, reaction_role,
+                 reaction_compound, reaction_item, reaction_key) -> Vector{Dict}
 
 Search items (resources) in eLabFTW by text query, tags, and other filters.
 
-All `list_items` filter kwargs apply, plus:
+All `list_items` filter kwargs apply (including the 6.1.0 `compound`,
+`extra_fields`, and `reaction_*` keywords), plus:
 
 - `query::String` — Full-text search (title, body, elabid).
 - `tags::Vector{String}` — Entries must have ALL listed tags.
@@ -190,11 +222,26 @@ function search_items(;
     related::Union{Int, Nothing} = nothing,
     related_origin::Union{Symbol, Nothing} = nothing,
     full::Union{Int, Nothing} = nothing,
+    compound::Union{Int, Nothing} = nothing,
+    extra_fields::Vector{String} = String[],
+    reaction_q::Union{String, Nothing} = nothing,
+    reaction_structure::Union{String, Nothing} = nothing,
+    reaction_structure_type::Union{Symbol, String, Nothing} = nothing,
+    reaction_exact::Bool = false,
+    reaction_role::Union{Symbol, String, Nothing} = nothing,
+    reaction_compound::Union{Int, Nothing} = nothing,
+    reaction_item::Union{Int, Nothing} = nothing,
+    reaction_key::Union{String, Nothing} = nothing,
 )
     return _list_entities("items";
         query=query, tags=tags, limit=limit, offset=offset, order=order, sort=sort,
         cat=cat, owner=owner, state=state, status=status, scope=scope,
-        extended=extended, related=related, related_origin=related_origin, full=full)
+        extended=extended, related=related, related_origin=related_origin, full=full,
+        compound=compound, extra_fields=extra_fields,
+        reaction_q=reaction_q, reaction_structure=reaction_structure,
+        reaction_structure_type=reaction_structure_type, reaction_exact=reaction_exact,
+        reaction_role=reaction_role, reaction_compound=reaction_compound,
+        reaction_item=reaction_item, reaction_key=reaction_key)
 end
 
 # =============================================================================
@@ -246,12 +293,15 @@ clear_item_tags(id::Int) = _clear_entity_tags("items", id)
 # =============================================================================
 
 """
-    upload_to_item(id::Int, filepath::String; comment) -> Int
+    upload_to_item(id::Int, filepath::String; comment, group_id=nothing) -> Int
 
-Upload a file attachment to an item. Returns the upload ID.
+Upload a file attachment to an item. Returns the upload ID. `group_id`
+(eLabFTW 6.1.0) picks an attachment group of the item; omitted means the
+Default group. See [`upload_to_experiment`](@ref).
 """
-function upload_to_item(id::Int, filepath::String; comment::String="")
-    return _upload_to_entity("items", id, filepath; comment=comment)
+function upload_to_item(id::Int, filepath::String; comment::String="",
+                        group_id::Union{Int, Nothing}=nothing)
+    return _upload_to_entity("items", id, filepath; comment=comment, group_id=group_id)
 end
 
 """
@@ -296,11 +346,13 @@ delete_item_upload(id::Int, upload_id::Int) = _delete_entity_upload("items", id,
 # =============================================================================
 
 """
-    add_item_step(id::Int, body::String) -> Int
+    add_item_step(id::Int, body::String; group_id=nothing) -> Int
 
-Add a step to an item. Returns the step ID.
+Add a step to an item. Returns the step ID. `group_id` (eLabFTW 6.1.0)
+creates it in a step group of the item; omitted means the Default group.
 """
-add_item_step(id::Int, body::String) = _add_entity_step("items", id, body)
+add_item_step(id::Int, body::String; group_id::Union{Int, Nothing}=nothing) =
+    _add_entity_step("items", id, body; group_id=group_id)
 
 """
     list_item_steps(id::Int) -> Vector{Dict}
@@ -324,17 +376,19 @@ Delete an analysis step from an item.
 delete_item_step(id::Int, step_id::Int) = _delete_entity_step("items", id, step_id)
 
 """
-    update_item_step(id::Int, step_id::Int; body=nothing, deadline=nothing, is_immutable=nothing)
+    update_item_step(id::Int, step_id::Int; body=nothing, deadline=nothing, is_immutable=nothing, group_id=nothing)
 
-Update an item step's body, deadline, or immutability. See
-[`update_step`](@ref) for argument semantics.
+Update an item step's body, deadline, immutability, or group (`:default`
+moves it back to the Default group). See [`update_step`](@ref) for argument
+semantics.
 """
 update_item_step(id::Int, step_id::Int;
     body::Union{String, Nothing}=nothing,
     deadline::Union{AbstractString, DateTime, Nothing}=nothing,
     is_immutable::Union{Int, Nothing}=nothing,
+    group_id::Union{Int, Symbol, Nothing}=nothing,
 ) = _update_entity_step("items", id, step_id;
-    body=body, deadline=deadline, is_immutable=is_immutable)
+    body=body, deadline=deadline, is_immutable=is_immutable, group_id=group_id)
 
 """
     notif_item_step(id::Int, step_id::Int)

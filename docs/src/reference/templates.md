@@ -22,3 +22,9 @@ get_items_type
 update_items_type
 delete_items_type
 ```
+
+## Propagating Template Changes
+
+```@docs
+update_entries_from_template
+```

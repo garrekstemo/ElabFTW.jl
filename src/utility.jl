@@ -18,8 +18,10 @@ function instance_info()
     return JSON.parse(String(response.body))
 end
 
+const _EXTRA_FIELDS_KEYS_TYPES = ("experiments", "items", "experiments_templates", "items_types")
+
 """
-    search_extra_fields_keys(; q="", limit=0) -> Vector{Dict}
+    search_extra_fields_keys(; q="", limit=0, type=nothing) -> Vector{Dict}
 
 Autocomplete for custom fields metadata keys in use across the team.
 Results are sorted by frequency (most-used first) — useful for building
@@ -27,6 +29,9 @@ form UIs or checking if a key name is already conventional.
 
 - `q::String` — substring match on key names (default `""` returns all)
 - `limit::Int` — `-1` = no limit, `0` = user default setting, otherwise cap
+- `type` — only look in one entity type: `:experiments`, `:items`,
+  `:experiments_templates`, or `:items_types` (eLabFTW 6.1.0). Omitted, the
+  server searches experiments and items.
 
 Each row has `extra_fields_key` (the name) and `frequency` (count of uses).
 
@@ -35,11 +40,22 @@ Each row has `extra_fields_key` (the name) and `frequency` (count of uses).
 for k in search_extra_fields_keys(q="concentration")
     println(k["extra_fields_key"], "  (used ", k["frequency"], " times)")
 end
+search_extra_fields_keys(type=:items_types)   # keys defined in resource templates
 ```
+
+# Throws
+- `ArgumentError` — `type` is not one of the four entity types.
 """
-function search_extra_fields_keys(; q::AbstractString="", limit::Integer=0)
+function search_extra_fields_keys(; q::AbstractString="", limit::Integer=0,
+                                  type::Union{Symbol, AbstractString, Nothing}=nothing)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/extra_fields_keys?q=$(HTTP.escapeuri(String(q)))&limit=$limit"
+    if !isnothing(type)
+        t = String(type)
+        t in _EXTRA_FIELDS_KEYS_TYPES ||
+            throw(ArgumentError("search_extra_fields_keys: type must be one of $(join(_EXTRA_FIELDS_KEYS_TYPES, ", ")); got \"$t\""))
+        url *= "&type=$t"
+    end
     response = _elabftw_request(url)
     return JSON.parse(String(response.body))
 end
@@ -135,7 +151,7 @@ end
 # Export formats accepted by GET /{entity_type}/{id}?format=... per the spec
 # ("json" is the default API representation, not a file export).
 const _EXPORT_FORMATS = ("csv", "eln", "elnhtml", "json", "qrpdf", "qrpng",
-                         "pdf", "pdfa", "zip", "zipa")
+                         "qrsvg", "pdf", "pdfa", "zip", "zipa")
 
 """
     create_export(entity_type::Symbol, id::Int; format="eln") -> Vector{UInt8}
@@ -151,7 +167,8 @@ The API serves exports from the entity endpoint itself:
 - `entity_type::Symbol` — `:experiments` or `:items`
 - `id::Int` — Entity ID
 - `format::String` — One of `"csv"`, `"eln"`, `"elnhtml"`, `"json"`,
-  `"qrpdf"`, `"qrpng"`, `"pdf"`, `"pdfa"` (archive PDF/A), `"zip"`,
+  `"qrpdf"`, `"qrpng"`, `"qrsvg"` (eLabFTW 6.1.0), `"pdf"`, `"pdfa"`
+  (archive PDF/A), `"zip"`,
   `"zipa"` (archive zip). Default: `"eln"`.
 """
 function create_export(entity_type::Symbol, id::Int; format::String="eln")
@@ -187,6 +204,39 @@ function download_export(entity_type::Symbol, id::Int, filepath::String; format:
     @info "Exported" entity_type id filepath
     return filepath
 end
+
+"""
+    create_upload_from_string(entity_type::Symbol, id::Int; real_name, file_type, content, group_id=nothing) -> Int
+
+Create an attachment from a string instead of a local file
+(`POST /{entity_type}/{id}/uploads` with `action=create_from_string`, eLabFTW
+6.1.0). Returns the new upload ID.
+
+# Arguments
+- `entity_type::Symbol` — `:experiments`, `:items`, `:experiments_templates`, or `:items_types`
+- `id::Int` — Entity ID
+- `real_name` — Name of the new attachment, e.g. `"spectrum.json"`
+- `file_type` — One of `"chemjson"`, `"json"`, `"mol"`, `"png"`, `"rxn"`, `"xlsx"`
+  (a String or Symbol)
+- `content` — File contents. For PNG, a base64 data URL (`"data:image/png;base64,..."`).
+- `group_id::Int` — Attachment group of the entity; omitted means the Default group
+
+# Example
+```julia
+create_upload_from_string(:experiments, 42;
+    real_name="fit.json", file_type="json", content=JSON.json(fit_params))
+```
+
+# Throws
+- `ArgumentError` — unknown `entity_type` or `file_type`.
+"""
+create_upload_from_string(entity_type::Symbol, id::Int;
+    real_name::AbstractString,
+    file_type::Union{AbstractString, Symbol},
+    content::AbstractString,
+    group_id::Union{Int, Nothing}=nothing,
+) = _create_upload_from_string(entity_type, id;
+        real_name=real_name, file_type=file_type, content=content, group_id=group_id)
 
 """
     post_instance_action(action::String; kwargs...) -> Union{Int, Nothing}
