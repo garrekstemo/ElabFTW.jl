@@ -12,7 +12,8 @@ client (`elabftw/elabapi-python`).
 
 ## Smaller feature gaps (worth picking up opportunistically)
 
-_None — all API endpoints covered._
+- [ ] `create_export`: keywords for the QR parameters `withTitle`, `size`
+      and `titleFontSize` (6.1.0); only the `qrsvg` format is wired up
 
 ## Admin surface (defer until needed)
 
@@ -34,10 +35,16 @@ _None — all API endpoints covered._
       (new in eLabFTW 6.0; list/associate/remove Research Organization Registry
       IDs; sysadmin/admin-level, so deferred with the other admin surface)
 - [ ] **User uploads** — `GET /users/{id}/uploads` per-user attachment listing
+- [ ] **Audit logs** — `GET /audit_logs` (new in 6.1.0; sysadmin only)
+- [ ] **Webhooks** — `/instance/webhooks` (sysadmin), `/teams/{id}/webhooks`
+      (admin), `/users/{id}/webhooks` (personal); new in 6.1.0, need an
+      external HTTPS receiver
 
 ## Bugs & known issues
 
-_None open._
+- [ ] Check `link_compound` / `list_compound_links` against a live server:
+      they call `/{entity_type}/{id}/compounds`, but the 6.0.5 and 6.1.0
+      specs name the path `/compounds_links`. The mock mirrors the client.
 
 ## Docs & infra
 

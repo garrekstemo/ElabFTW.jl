@@ -102,16 +102,17 @@ function _mock_compute_components!(rec::Dict)
         ref_planned = _mock_amount_mol(rc, get(rc, "planned_value", nothing), get(rc, "planned_unit", nothing), nothing)
         ref_actual = _mock_amount_mol(rc, get(rc, "actual_value", nothing), get(rc, "actual_unit", nothing), nothing)
     end
+    ref_basis = isnothing(ref_actual) ? ref_planned : ref_actual  # may be nothing
     for c in comps
         coef = something(_mock_dec(get(c, "coefficient", nothing)), 1.0)
         planned = _mock_amount_mol(c, get(c, "planned_value", nothing), get(c, "planned_unit", nothing), ref_planned)
         actual = _mock_amount_mol(c, get(c, "actual_value", nothing), get(c, "actual_unit", nothing), ref_planned)
         is_product = get(c, "role", "") == "product"
         th_p = (is_product && !isnothing(ref_planned)) ? ref_planned * coef / ref_coef : nothing
-        th_a = (is_product && !isnothing(something(ref_actual, ref_planned))) ?
-            something(ref_actual, ref_planned) * coef / ref_coef : nothing
+        th_a = (is_product && !isnothing(ref_basis)) ?
+            ref_basis * coef / ref_coef : nothing
         c["planned"] = _mock_quantities(c, planned, ref_planned, ref_coef, th_p)
-        c["actual"] = _mock_quantities(c, actual, something(ref_actual, ref_planned), ref_coef, th_a)
+        c["actual"] = _mock_quantities(c, actual, ref_basis, ref_coef, th_a)
     end
     return rec
 end

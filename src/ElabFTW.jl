@@ -3,7 +3,9 @@
 
 Full read/write access to eLabFTW for experiment logging,
 item/resource management, batch operations, analysis steps, cross-entity
-linking, comments, templates, scheduler events, and compounds.
+linking, comments, templates, scheduler events (including recurring
+bookings), compounds with GHS hazard statements, chemical reactions, and
+step and attachment groups.
 
 # Configuration
 
@@ -81,8 +83,10 @@ include("batch.jl")
 # Additional API coverage
 include("events.jl")
 include("compounds.jl")
+include("reactions.jl")
 include("storage.jl")
 include("revisions.jl")
+include("groups.jl")
 include("utility.jl")
 
 # High-level provenance and printing
@@ -152,6 +156,7 @@ export get_experiment_template, update_experiment_template
 export delete_experiment_template, duplicate_experiment_template
 export list_items_types, create_items_type, get_items_type
 export update_items_type, delete_items_type
+export update_entries_from_template
 
 # Team
 export list_team_tags, rename_team_tag, delete_team_tag
@@ -165,26 +170,42 @@ export delete_items, tag_items, update_items
 
 # Events
 export list_events, create_event, get_event, update_event, delete_event
+export list_item_events, decide_event_approval
+export list_event_recurrences, update_event_recurrences, delete_event_recurrences
 
 # Compounds
 export list_compounds, create_compound, get_compound, delete_compound
 export update_compound, import_compound
 export link_compound, list_compound_links
+export list_ghs_statements, list_compound_ghs_statements, get_compound_ghs_statement
+export add_compound_ghs_statement, remove_compound_ghs_statement
+
+# Reactions
+export REACTION_ROLES, reaction_component
+export list_reactions, get_reaction, create_reaction, update_reaction, delete_reaction
+export calculate_reaction, download_reaction_preview
 
 # Storage units and containers
 export list_storage_units, get_storage_unit, create_storage_unit
 export update_storage_unit, rename_storage_unit, delete_storage_unit
 export list_containers, get_container, create_container
 export update_container, delete_container, destroy_container
+export download_storage_unit_hazards
 
 # Revisions
 export list_revisions, get_revision, restore_revision
+
+# Step and upload groups
+export list_step_groups, get_step_group, create_step_group, rename_step_group
+export delete_step_group, reorder_step_groups, reorder_steps
+export list_upload_groups, get_upload_group, create_upload_group, rename_upload_group
+export delete_upload_group, reorder_upload_groups, reorder_uploads
 
 # Utility
 export instance_info, post_instance_action
 export list_favorite_tags, add_favorite_tag, remove_favorite_tag
 export import_file, create_export, download_export
-export search_extra_fields_keys
+export search_extra_fields_keys, create_upload_from_string
 
 # Printing
 export print_experiments, print_items, print_tags

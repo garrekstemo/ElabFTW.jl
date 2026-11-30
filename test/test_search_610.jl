@@ -104,20 +104,20 @@ e610_query(t=e610_target()) = split(t, "?"; limit=2)[2]
         key = repeat("0f", 32)
         cols = mock.state.collections["experiments"]
         cols[a]["_reactions"] = Any[Dict{String, Any}(
-            "title" => "Suzuki coupling", "conditions" => "80 C", "atmosphere" => "N2",
+            "title" => "Suzuki coupling", "conditions_notes" => "80 C", "atmosphere" => "N2",
             "reaction_key" => key,
             "components" => Any[
                 Dict{String, Any}("role" => "reactant", "name" => "bromobenzene",
-                    "smiles" => "Brc1ccccc1", "inchikey" => "QARVLSVVCXYDNA-UHFFFAOYSA-N",
+                    "smiles" => "Brc1ccccc1", "inchi_key" => "QARVLSVVCXYDNA-UHFFFAOYSA-N",
                     "compound_id" => 101),
                 Dict{String, Any}("role" => "catalyst", "name" => "Pd(PPh3)4",
-                    "formula" => "C72H60P4Pd", "item_id" => 202),
+                    "molecular_formula" => "C72H60P4Pd", "item_id" => 202),
             ])]
         cols[b]["_reactions"] = Any[Dict{String, Any}(
             "title" => "Fischer esterification",
             "components" => Any[
                 Dict{String, Any}("role" => "solvent", "name" => "ethanol", "smiles" => "CCO",
-                    "inchikey" => "LFQSCWFLJHTTHZ-UHFFFAOYSA-N"),
+                    "inchi_key" => "LFQSCWFLJHTTHZ-UHFFFAOYSA-N"),
             ])]
         rx(; kw...) = sort([e["id"] for e in search_experiments(query="s610 rx"; limit=100, kw...)])
 
@@ -133,5 +133,23 @@ e610_query(t=e610_target()) = split(t, "?"; limit=2)[2]
         @test rx(reaction_item=202, reaction_role=:solvent) == Int[]
         @test rx(reaction_key=key) == [a]
         @test rx(reaction_role=:solvent) == sort([a, b, c])  # role alone does not filter
+    end
+
+    @testset "reaction filters on reactions made with create_reaction" begin
+        e = create_experiment(title="s610 live ZIF-8")
+        other = create_experiment(title="s610 live blank")
+        rid = create_reaction(:experiments, e; title="ZIF-8 synthesis",
+            components=[
+                reaction_component(role=:reactant, name="zinc nitrate hexahydrate"),
+                reaction_component(role=:reactant, name="2-methylimidazole", smiles="Cc1ncc[nH]1"),
+                reaction_component(role=:solvent, name="methanol", smiles="CO"),
+            ])
+        ids(; kw...) = sort([x["id"] for x in search_experiments(query="s610 live"; limit=100, kw...)])
+        @test ids(reaction_q="methylimidazole") == [e]
+        @test ids(reaction_structure="ncc", reaction_role=:reactant) == [e]
+        @test ids(reaction_structure="ncc", reaction_role=:solvent) == Int[]
+        delete_reaction(:experiments, e, rid)
+        @test ids(reaction_q="methylimidazole") == Int[]
+        @test ids() == sort([e, other])
     end
 end

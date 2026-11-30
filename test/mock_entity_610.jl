@@ -64,10 +64,18 @@ end)
 # ---------------------------------------------------------------------------
 # List hook: compound, reaction_*, extra_fields[]
 # ---------------------------------------------------------------------------
-# Reactions are read from `entity["_reactions"]` when present: a vector of
-# Dicts with "title", "conditions", "atmosphere", "reaction_key" and
-# "components" (Dicts with "role", "name", "formula", "smiles", "inchikey",
-# "compound_id", "item_id"). An entity without it has no reactions.
+# Reactions are read from `entity["_reactions"]` when present, as stored by
+# test/mock_reactions.jl: a Dict id => record (soft-deleted ones flagged
+# "_deleted"), using the spec's field names ("title", "conditions_notes",
+# "atmosphere", "reaction_key", "components" with "role", "name",
+# "molecular_formula", "smiles", "inchi_key", "compound_id", "item_id").
+# A plain vector of records is accepted too. No key means no reactions.
+function e610_current_reactions(e)
+    rx = get(e, "_reactions", nothing)
+    isnothing(rx) && return Any[]
+    recs = rx isa AbstractDict ? collect(values(rx)) : collect(rx)
+    return filter(r -> !get(r, "_deleted", false), recs)
+end
 function e610_component_matches(c, params)
     role = get(params, "reaction_role", nothing)
     isnothing(role) || get(c, "role", nothing) == role || return false
@@ -75,7 +83,7 @@ function e610_component_matches(c, params)
         s = params["reaction_structure"]
         exact = get(params, "reaction_exact", "0") == "1"
         smiles = String(something(get(c, "smiles", nothing), ""))
-        key = String(something(get(c, "inchikey", nothing), ""))
+        key = String(something(get(c, "inchi_key", nothing), ""))
         if occursin(r"^[A-Z]{14}-[A-Z]{10}-[A-Z]$", s)
             ok = exact ? key == s : (!isempty(key) && split(key, "-")[1] == split(s, "-")[1])
         else
@@ -99,8 +107,8 @@ function e610_reaction_matches(r, params)
     comps = get(r, "components", Any[])
     if haskey(params, "reaction_q")
         q = lowercase(params["reaction_q"])
-        texts = [string(something(get(r, k, nothing), "")) for k in ("title", "conditions", "atmosphere")]
-        for c in comps, k in ("name", "formula")
+        texts = [string(something(get(r, k, nothing), "")) for k in ("title", "conditions_notes", "atmosphere")]
+        for c in comps, k in ("name", "molecular_formula")
             push!(texts, string(something(get(c, k, nothing), "")))
         end
         any(t -> occursin(q, lowercase(t)), texts) || return false
@@ -123,7 +131,7 @@ push!(MOCK_LIST_HOOKS, function (collection, req, entities)
     end
     if any(k -> haskey(params, k), E610_REACTION_FILTERS)
         entities = filter(e -> any(r -> e610_reaction_matches(r, params),
-                                   something(get(e, "_reactions", nothing), Any[])), entities)
+                                   e610_current_reactions(e)), entities)
     end
     names = e610_query_array(req.target, "extra_fields")
     isempty(names) && return entities
