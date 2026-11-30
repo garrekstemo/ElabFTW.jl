@@ -1,0 +1,59 @@
+@testset "GHS statements" begin
+    stmts = list_ghs_statements()
+    @test stmts isa Vector
+    @test !isempty(stmts)
+    @test all(s -> all(k -> haskey(s, k), ("id", "code", "kind", "statement", "is_deprecated")), stmts)
+    by_code = Dict(s["code"] => s for s in stmts)
+    # codes are case-sensitive
+    @test haskey(by_code, "H360FD") && haskey(by_code, "H360Fd")
+    @test by_code["H360FD"]["id"] != by_code["H360Fd"]["id"]
+    @test any(s -> s["is_deprecated"] == 1, stmts)
+    deprecated_code = first(s["code"] for s in stmts if s["is_deprecated"] == 1)
+
+    cid = create_compound(name="Ethanol", cas_number="64-17-5",
+        ghs_signal_word="Danger", canread_base=40, canwrite_base=20)
+    @test cid isa Int
+    @test isempty(list_compound_ghs_statements(cid))
+
+    # add returns the statement id, in the Location header
+    sid_p = add_compound_ghs_statement(cid, "P210")
+    sid_h = add_compound_ghs_statement(cid, "H225")
+    sid_euh = add_compound_ghs_statement(cid, "EUH001")
+    @test sid_p isa Int
+    @test sid_h == by_code["H225"]["id"]
+    @test sid_p == by_code["P210"]["id"]
+
+    # hazard statements first, then precautionary
+    listed = list_compound_ghs_statements(cid)
+    @test [s["code"] for s in listed] == ["H225", "EUH001", "P210"]
+
+    # adding twice is idempotent
+    @test add_compound_ghs_statement(cid, "H225") == sid_h
+    @test length(list_compound_ghs_statements(cid)) == 3
+
+    s = get_compound_ghs_statement(cid, sid_h)
+    @test s["code"] == "H225"
+    @test s["kind"] == "H"
+    @test_throws NotFoundError get_compound_ghs_statement(cid, by_code["H319"]["id"])
+
+    # unknown or withdrawn codes are rejected
+    err = try add_compound_ghs_statement(cid, "H9999") catch e; e end
+    @test err isa ClientError && err.status == 400
+    err = try add_compound_ghs_statement(cid, deprecated_code) catch e; e end
+    @test err isa ClientError && err.status == 400
+    @test_throws ClientError add_compound_ghs_statement(cid, "h225")  # case-sensitive
+
+    remove_compound_ghs_statement(cid, sid_h)
+    @test [s["code"] for s in list_compound_ghs_statements(cid)] == ["EUH001", "P210"]
+    @test_throws NotFoundError get_compound_ghs_statement(cid, sid_h)
+
+    # unknown compound
+    @test_throws NotFoundError list_compound_ghs_statements(999_999)
+    @test_throws NotFoundError add_compound_ghs_statement(999_999, "H225")
+
+    # new compound fields are forwarded verbatim
+    update_compound(cid; ghs_signal_word="Warning", canread_base=30)
+    @test get_compound(cid)["name"] == "Ethanol"
+
+    delete_compound(cid)
+end

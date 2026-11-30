@@ -31,6 +31,15 @@ Commonly used:
 - Hazard flags (`0` or `1`) — `is_corrosive`, `is_explosive`, `is_flammable`,
   `is_gas_under_pressure`, `is_hazardous2env`, `is_hazardous2health`,
   `is_oxidising`, `is_radioactive`, `is_serious_health_hazard`, `is_toxic`
+- GHS (eLabFTW 6.1) — `ghs_signal_word` (`"Danger"` or `"Warning"`) and
+  `ghs_statements`, a vector of statement codes (or one text) such as
+  `["H225", "H319", "P210"]`; unknown codes are ignored by the server. To add
+  or remove single codes later, see [`add_compound_ghs_statement`](@ref).
+- Permissions (eLabFTW 6.1) — `canread_base` / `canwrite_base` (`10` owner only,
+  `20` owner + admins, `30` team, `40` everyone with an account, `50` same,
+  anonymous users never see compounds) and `canread` / `canwrite`, JSON
+  strings such as `"{\"teams\": [4], \"users\": [42], \"teamgroups\": []}"`.
+  Defaults at creation: read `30`, write `20`.
 
 See [`update_compound`](@ref) for the full writable field set.
 
@@ -38,7 +47,8 @@ See [`update_compound`](@ref) for the full writable field set.
 ```julia
 id = create_compound(name="NH4SCN", cas_number="1762-95-4")
 id = create_compound(name="Benzene", cas_number="71-43-2",
-                     is_flammable=1, is_toxic=1, is_hazardous2health=1)
+                     is_flammable=1, is_toxic=1, is_hazardous2health=1,
+                     ghs_signal_word="Danger", ghs_statements=["H225", "H350"])
 ```
 
 To pull metadata straight from PubChem, use [`import_compound`](@ref).
@@ -80,6 +90,12 @@ Commonly updated fields:
 - Hazard flags (`0` or `1`): `is_corrosive`, `is_flammable`, `is_toxic`,
   `is_explosive`, `is_oxidising`, `is_radioactive`, `is_hazardous2env`,
   `is_hazardous2health`, `is_serious_health_hazard`, ...
+- `ghs_signal_word`, `ghs_statements` (codes), `canread_base`, `canwrite_base`,
+  `canread`, `canwrite` — see [`create_compound`](@ref) for their meaning.
+
+Read responses carry `ghs_signal_word`, `ghs_codes` (comma-separated) and, for
+a single compound, `ghs_statements` (full statement objects) and
+`has_write_access`.
 
 Returns the updated compound record.
 
@@ -185,4 +201,84 @@ function list_compound_links(entity_type::Symbol, entity_id::Int)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds"
     response = _elabftw_request(url)
     return JSON.parse(String(response.body))
+end
+
+"""
+    list_ghs_statements() -> Vector{Dict}
+
+List the reference GHS hazard (`H`, `EUH`) and precautionary (`P`) statements
+that can be added to a compound (`GET /ghs_statements`). Each entry has `id`,
+`code`, `kind`, `statement` and `is_deprecated` (withdrawn statements cannot be
+added by hand). Codes are case-sensitive: `H360FD` and `H360Fd` differ.
+
+# Example
+```julia
+stmts = list_ghs_statements()
+filter(s -> s["kind"] == "H" && s["is_deprecated"] == 0, stmts)
+```
+"""
+function list_ghs_statements()
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/ghs_statements"
+    response = _elabftw_request(url)
+    return JSON.parse(String(response.body))
+end
+
+"""
+    list_compound_ghs_statements(cid::Int) -> Vector{Dict}
+
+List the GHS statements of compound `cid`: hazard (`H`, `EUH`) statements
+first, then precautionary (`P`) ones.
+"""
+function list_compound_ghs_statements(cid::Int)
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements"
+    response = _elabftw_request(url)
+    return JSON.parse(String(response.body))
+end
+
+"""
+    get_compound_ghs_statement(cid::Int, sid::Int) -> Dict
+
+Retrieve one GHS statement of compound `cid`. `sid` is the statement ID from
+[`list_ghs_statements`](@ref).
+"""
+function get_compound_ghs_statement(cid::Int, sid::Int)
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements/$sid"
+    response = _elabftw_request(url)
+    return JSON.parse(String(response.body))
+end
+
+"""
+    add_compound_ghs_statement(cid::Int, code::AbstractString) -> Int
+
+Add the GHS statement with the given `code` (e.g. `"H225"`, `"P301+P316"`) to
+compound `cid`. Returns the statement ID. The code must be in
+[`list_ghs_statements`](@ref) and not withdrawn, otherwise the server answers
+400; adding the same statement twice changes nothing.
+
+# Example
+```julia
+cid = create_compound(name="Ethanol", cas_number="64-17-5")
+add_compound_ghs_statement(cid, "H225")
+```
+"""
+function add_compound_ghs_statement(cid::Int, code::AbstractString)
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements"
+    response = _elabftw_post(url, Dict{String, Any}("code" => String(code)))
+    return _parse_id_from_response(response)
+end
+
+"""
+    remove_compound_ghs_statement(cid::Int, sid::Int)
+
+Remove the GHS statement `sid` (a statement ID, not a code) from compound `cid`.
+"""
+function remove_compound_ghs_statement(cid::Int, sid::Int)
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements/$sid"
+    _elabftw_delete(url)
+    return nothing
 end

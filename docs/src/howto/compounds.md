@@ -158,9 +158,30 @@ tag_experiment(exp_id, ["ftir", "nh4scn"])
 
 Rerunning the script is safe: `import_compound` returns the same ID for an existing CAS, and tagging an entity that is already tagged is a server-side no-op. Only the `create_item`, `create_storage_unit`, `create_container`, and `create_experiment` calls are non-idempotent — guard those with `search_items`, `list_storage_units`, or the [Idempotent Logging](idempotent_logging.md) pattern if you re-run the same setup script often.
 
+## GHS Hazard Statements
+
+eLabFTW 6.1 stores GHS signal words and hazard (H, EUH) and precautionary (P) statements on compounds. Codes are case-sensitive and must come from the reference list; withdrawn statements (`is_deprecated == 1`) are rejected.
+
+```julia
+codes = Set(s["code"] for s in list_ghs_statements())
+"H225" in codes                                   # true
+
+cid = create_compound(name="Ethanol", cas_number="64-17-5",
+                      ghs_signal_word="Danger",
+                      ghs_statements=["H225", "H319", "P210"])   # unknown codes are ignored
+
+sid = add_compound_ghs_statement(cid, "P301+P316")   # returns the statement id; repeating it is harmless
+for s in list_compound_ghs_statements(cid)           # H/EUH first, then P
+    println(s["code"], ": ", s["statement"])
+end
+remove_compound_ghs_statement(cid, sid)
+```
+
+Access control uses `canread_base`/`canwrite_base` (`10` owner, `20` owner + admins, `30` team, `40`/`50` everyone) and the JSON `canread`/`canwrite` strings, accepted by `create_compound` and `update_compound`.
+
 ## See Also
 
-- [Compounds](../reference/compounds.md) — `import_compound`, `create_compound`, `update_compound`, `link_compound`, `list_compound_links`
+- [Compounds](../reference/compounds.md) — `import_compound`, `create_compound`, `update_compound`, `link_compound`, `list_compound_links`, `list_ghs_statements`, `add_compound_ghs_statement`
 - [Storage](../reference/storage.md) — `create_storage_unit`, `create_container`, `update_container`, `list_containers`
 - [Items](../reference/items.md) — `create_item`, `tag_item`
 - [Experiments](../reference/experiments.md) — `create_experiment`, `link_experiment_to_item`
