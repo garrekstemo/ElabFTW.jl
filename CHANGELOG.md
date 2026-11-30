@@ -18,6 +18,9 @@ and this project adheres to
 ### Changed
 
 - CI: cancel superseded runs on a PR, and time out test jobs after 30 min.
+- Catch network errors as `HTTP.ConnectError` / `HTTP.TimeoutError`
+  instead of the `HTTP.Exceptions.*` names that HTTP.jl 2 deprecates (both
+  forms work on HTTP.jl 1).
 - Docs environment pins `Documenter = "1"`.
 
 ## [0.3.3] - 2026-10-05
