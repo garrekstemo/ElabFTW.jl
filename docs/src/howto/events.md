@@ -13,6 +13,9 @@ The scheduler API splits create from read/update/delete across two URL prefixes:
 | Get event     | `GET /event/{id}` (singular)     | `get_event`       |
 | Update event  | `PATCH /event/{id}` (singular)   | `update_event`    |
 | Delete event  | `DELETE /event/{id}` (singular)  | `delete_event`    |
+| List an item's events | `GET /events/{item_id}`  | `list_item_events` |
+| Recurrence    | `GET/PATCH/DELETE /event/{id}/recurrences` | `list_event_recurrences`, `update_event_recurrences`, `delete_event_recurrences` |
+| Approval      | `PATCH /event/{id}` (`target=approval`) | `decide_event_approval` |
 
 The plural `/events/{item_id}` on create is the item you are booking *against*; the singular `/event/{id}` on GET/PATCH/DELETE is the event itself. Every function in `src/events.jl` hides this — call them by event ID and the correct URL is built for you.
 
@@ -125,6 +128,49 @@ delete_event(event_id)
 
 The underlying item stays bookable — only the reservation is removed.
 
+## Recurring Bookings
+
+Pass `recurrence` to `create_event` to book a repeating slot in one call. The recurrence is a `Dict` or `NamedTuple` with `frequency` (`"daily"`, `"weekly"`, `"monthly"`), `interval`, optionally `weekdays` (ISO, Monday = 1), and **exactly one** of `count` or `until`. A recurrence holds at most 100 occurrences over 10 years:
+
+```julia
+first_id = create_event(
+    item  = ftir,
+    title = "Cryostat cooldown",
+    start = "2026-04-06 09:00:00",
+    end_  = "2026-04-06 10:00:00",
+    recurrence = (frequency="weekly", interval=1, weekdays=[1, 3], count=10),
+)
+```
+
+The returned ID is the first occurrence. Any occurrence identifies the series:
+
+```julia
+list_event_recurrences(first_id)     # all occurrences, by recurrence_index
+list_item_events(ftir)               # everything booked on the item
+```
+
+Edit the whole series, or one occurrence and the ones after it (`future=true`):
+
+```julia
+update_event_recurrences(first_id; title="Cryostat (renamed)")
+update_event_recurrences(third_id; start="2026-04-20 10:00:00",
+                         end_="2026-04-20 11:00:00", future=true)
+```
+
+`update_event` and `delete_event` act on a single occurrence. Moving one occurrence to another instrument with `update_event(id; item=other)` detaches it from the series. To delete, `delete_event_recurrences(id)` removes the whole series and `delete_event_recurrences(id; following=true)` this occurrence and later ones.
+
+## Approving Bookings
+
+Resources can require approval. Pending bookings have `approval_status == 1` (`0` none, `2` approved, `3` rejected); `list_events` hides rejected ones unless you ask:
+
+```julia
+pending = list_events(approval_status=1, approver=my_user_id)
+decide_event_approval(pending[1]["id"], :approved)
+decide_event_approval(pending[2]["id"], :rejected; comment="Instrument under maintenance")
+```
+
+Only the booking's designated approvers may decide; others get a `PermissionError`. `list_events` also accepts `userid`, `start` and `end_` (dates) filters.
+
 ## End-to-End: Book, Bind, Reschedule
 
 ```julia
@@ -155,6 +201,6 @@ update_event(ev;
 
 ## See Also
 
-- [Events](../reference/events.md) — `create_event`, `get_event`, `update_event`, `delete_event`, `list_events`
+- [Events](../reference/events.md) — `create_event`, `get_event`, `update_event`, `delete_event`, `list_events`, `list_item_events`, `list_event_recurrences`, `update_event_recurrences`, `delete_event_recurrences`, `decide_event_approval`
 - [Items](../reference/items.md) — `create_item`, `tag_item`
 - [Experiments](../reference/experiments.md) — `create_experiment`

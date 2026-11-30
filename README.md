@@ -109,6 +109,18 @@ link_experiment_to_item(id, sample_id)
 link_experiments(id, previous_experiment_id)
 ```
 
+### Record a Reaction (eLabFTW 6.1+)
+
+```julia
+create_reaction(:experiments, id; title="ZIF-8 synthesis",
+    components=[
+        reaction_component(role=:reactant, name="zinc nitrate hexahydrate"),
+        reaction_component(role=:reactant, name="2-methylimidazole", smiles="Cc1ncc[nH]1"),
+        reaction_component(role=:solvent, name="methanol", smiles="CO"),
+    ])
+search_experiments(reaction_q="methylimidazole")
+```
+
 ## See Also
 
 - [**elabapi-python**](https://github.com/elabftw/elabapi-python) — the official Python client from the eLabFTW team. The reference implementation for the v2 API; this Julia client's surface was derived from the same [OpenAPI spec](https://github.com/elabftw/elabftw/blob/master/apidoc/v2/openapi.yaml).

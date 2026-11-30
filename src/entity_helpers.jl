@@ -115,12 +115,40 @@ function _delete_entity(entity_type::String, id::Int)
     return nothing
 end
 
+# eLabFTW 6.1.0 search parameters (spec components/parameters ExtraFields and
+# Reaction*). Validated client-side so a typo fails before the round trip.
+const _MAX_EXTRA_FIELDS = 20
+const _REACTION_ROLES = ("reactant", "reagent", "catalyst", "solvent", "product")
+const _REACTION_STRUCTURE_TYPES = ("smarts",)
+
+function _check_search_610(extra_fields, reaction_structure_type, reaction_role, reaction_key)
+    length(extra_fields) <= _MAX_EXTRA_FIELDS ||
+        throw(ArgumentError("extra_fields: at most $_MAX_EXTRA_FIELDS names; got $(length(extra_fields))"))
+    for name in extra_fields
+        length(name) <= 255 ||
+            throw(ArgumentError("extra_fields: each name must be at most 255 characters"))
+    end
+    isnothing(reaction_structure_type) ||
+        String(reaction_structure_type) in _REACTION_STRUCTURE_TYPES ||
+        throw(ArgumentError("reaction_structure_type must be one of $(join(_REACTION_STRUCTURE_TYPES, ", ")); got \"$reaction_structure_type\""))
+    isnothing(reaction_role) || String(reaction_role) in _REACTION_ROLES ||
+        throw(ArgumentError("reaction_role must be one of $(join(_REACTION_ROLES, ", ")); got \"$reaction_role\""))
+    isnothing(reaction_key) || occursin(r"^[0-9a-f]{64}$", reaction_key) ||
+        throw(ArgumentError("reaction_key must be 64 lowercase hex characters"))
+    return nothing
+end
+
 """
     _list_entities(entity_type; limit, offset, order, sort, query, tags,
                    cat, owner, state, status, scope, extended,
-                   related, related_origin, full) -> Vector{Dict}
+                   related, related_origin, full, compound, extra_fields,
+                   reaction_q, reaction_structure, reaction_structure_type,
+                   reaction_exact, reaction_role, reaction_compound,
+                   reaction_item, reaction_key) -> Vector{Dict}
 
-List entities with pagination, sorting, and optional filtering.
+List entities with pagination, sorting, and optional filtering. The 6.1.0
+parameters are appended after the older ones and only when set, so a call
+without them builds the same URL as before.
 """
 function _list_entities(entity_type::String;
     limit::Int = 20,
@@ -138,8 +166,19 @@ function _list_entities(entity_type::String;
     related::Union{Int, Nothing} = nothing,
     related_origin::Union{Symbol, Nothing} = nothing,
     full::Union{Int, Nothing} = nothing,
+    compound::Union{Int, Nothing} = nothing,
+    extra_fields::AbstractVector{<:AbstractString} = String[],
+    reaction_q::Union{AbstractString, Nothing} = nothing,
+    reaction_structure::Union{AbstractString, Nothing} = nothing,
+    reaction_structure_type::Union{Symbol, String, Nothing} = nothing,
+    reaction_exact::Bool = false,
+    reaction_role::Union{Symbol, String, Nothing} = nothing,
+    reaction_compound::Union{Int, Nothing} = nothing,
+    reaction_item::Union{Int, Nothing} = nothing,
+    reaction_key::Union{AbstractString, Nothing} = nothing,
 )
     _check_enabled()
+    _check_search_610(extra_fields, reaction_structure_type, reaction_role, reaction_key)
 
     params = [
         "limit=$limit",
@@ -181,6 +220,20 @@ function _list_entities(entity_type::String;
     if !isnothing(full)
         push!(params, "full=$full")
     end
+    isnothing(compound) || push!(params, "compound=$compound")
+    for name in extra_fields
+        push!(params, "extra_fields[]=$(HTTP.escapeuri(name))")
+    end
+    isnothing(reaction_q) || push!(params, "reaction_q=$(HTTP.escapeuri(reaction_q))")
+    isnothing(reaction_structure) ||
+        push!(params, "reaction_structure=$(HTTP.escapeuri(reaction_structure))")
+    isnothing(reaction_structure_type) ||
+        push!(params, "reaction_structure_type=$(String(reaction_structure_type))")
+    reaction_exact && push!(params, "reaction_exact=1")
+    isnothing(reaction_role) || push!(params, "reaction_role=$(String(reaction_role))")
+    isnothing(reaction_compound) || push!(params, "reaction_compound=$reaction_compound")
+    isnothing(reaction_item) || push!(params, "reaction_item=$reaction_item")
+    isnothing(reaction_key) || push!(params, "reaction_key=$reaction_key")
 
     url = "$(_elabftw_config.url)/api/v2/$entity_type?" * join(params, "&")
     response = _elabftw_request(url)

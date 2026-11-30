@@ -46,10 +46,61 @@ end
 # Uploads
 # =============================================================================
 
-function _upload_to_entity(entity_type::String, id::Int, filepath::String; comment::String="")
+function _upload_to_entity(entity_type::String, id::Int, filepath::String;
+    comment::String="",
+    group_id::Union{Int, Nothing}=nothing,
+)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads"
-    response = _elabftw_upload(url, filepath; comment=comment)
+    response = isnothing(group_id) ?
+        _elabftw_upload(url, filepath; comment=comment) :
+        _elabftw_upload_grouped(url, filepath, comment, group_id)
+    return _parse_id_from_response(response)
+end
+
+# Like `_elabftw_upload`, plus the 6.1.0 `group_id` form field (an attachment
+# group of the entity). Kept separate so uploads without a group send exactly
+# the same form as before.
+function _elabftw_upload_grouped(url::String, filepath::String, comment::String, group_id::Int)
+    isfile(filepath) || throw(ParseError("File not found: $filepath"))
+    headers = _auth_headers()
+    _run_with_retry(url) do
+        io = open(filepath)
+        try
+            form = HTTP.Form(Dict("file" => io, "comment" => comment,
+                                  "group_id" => string(group_id)))
+            HTTP.post(url, headers, form; _HTTP_OPTS...)
+        finally
+            close(io)
+        end
+    end
+end
+
+# POST /{entity_type}/{id}/uploads with JSON action=createfromstring.
+const _UPLOAD_ENTITY_TYPES = (:experiments, :items, :experiments_templates, :items_types)
+const _UPLOAD_STRING_FILE_TYPES = ("chemjson", "json", "mol", "png", "rxn", "xlsx")
+
+function _create_upload_from_string(entity_type::Symbol, id::Int;
+    real_name::AbstractString,
+    file_type::Union{AbstractString, Symbol},
+    content::AbstractString,
+    group_id::Union{Int, Nothing}=nothing,
+)
+    _check_enabled()
+    entity_type in _UPLOAD_ENTITY_TYPES ||
+        throw(ArgumentError("create_upload_from_string: entity_type must be one of $(join(_UPLOAD_ENTITY_TYPES, ", ")); got :$entity_type"))
+    ft = String(file_type)
+    ft in _UPLOAD_STRING_FILE_TYPES ||
+        throw(ArgumentError("create_upload_from_string: file_type must be one of $(join(_UPLOAD_STRING_FILE_TYPES, ", ")); got \"$ft\""))
+    url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads"
+    payload = Dict{String, Any}(
+        "action" => "createfromstring",
+        "real_name" => String(real_name),
+        "file_type" => ft,
+        "content" => String(content),
+    )
+    isnothing(group_id) || (payload["group_id"] = group_id)
+    response = _elabftw_post(url, payload)
     return _parse_id_from_response(response)
 end
 
@@ -111,10 +162,14 @@ end
 # Steps
 # =============================================================================
 
-function _add_entity_step(entity_type::String, id::Int, body::String)
+function _add_entity_step(entity_type::String, id::Int, body::String;
+    group_id::Union{Int, Nothing}=nothing,
+)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/steps"
-    response = _elabftw_post(url, Dict("body" => body))
+    payload = Dict{String, Any}("body" => body)
+    isnothing(group_id) || (payload["group_id"] = group_id)
+    response = _elabftw_post(url, payload)
     return _parse_id_from_response(response)
 end
 
@@ -143,17 +198,22 @@ function _update_entity_step(entity_type::String, id::Int, step_id::Int;
     body::Union{String, Nothing}=nothing,
     deadline::Union{AbstractString, DateTime, Nothing}=nothing,
     is_immutable::Union{Int, Nothing}=nothing,
+    group_id::Union{Int, Symbol, Nothing}=nothing,
 )
     _check_enabled()
-    all(isnothing, (body, deadline, is_immutable)) &&
-        throw(ArgumentError("update_*_step: specify at least one of body, deadline, is_immutable"))
+    all(isnothing, (body, deadline, is_immutable, group_id)) &&
+        throw(ArgumentError("update_*_step: specify at least one of body, deadline, is_immutable, group_id"))
     isnothing(is_immutable) || is_immutable in (0, 1) ||
         throw(ArgumentError("update_*_step: is_immutable must be 0 or 1"))
+    group_id isa Symbol && group_id !== :default &&
+        throw(ArgumentError("update_*_step: group_id must be a step group ID or :default; got :$group_id"))
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/steps/$step_id"
     payload = Dict{String, Any}()
     isnothing(body) || (payload["body"] = body)
     isnothing(deadline) || (payload["deadline"] = _elab_datetime(deadline))
     isnothing(is_immutable) || (payload["is_immutable"] = is_immutable)
+    # 6.1.0: move to a group (JSON null = Default group). No `action` key.
+    isnothing(group_id) || (payload["group_id"] = group_id === :default ? nothing : group_id)
     _elabftw_patch(url, payload)
     return nothing
 end

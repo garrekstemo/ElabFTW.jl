@@ -52,6 +52,30 @@ function get_storage_unit(id::Int)
 end
 
 """
+    download_storage_unit_hazards(id::Int, filepath::String) -> String
+
+Save the hazards sheet of a storage unit as a PDF (eLabFTW 6.1.0,
+`GET /storage_units/{id}?format=pdf`) and return `filepath`.
+
+The sheet is meant for firefighters: it lists the GHS pictograms, signal word
+and hazard statements of the compounds in every container stored in this unit
+and in the units under it. Compounds and entries are not named, so it covers
+every container, readable by you or not.
+
+# Example
+```julia
+download_storage_unit_hazards(7, "freezer-B-hazards.pdf")
+```
+"""
+function download_storage_unit_hazards(id::Int, filepath::String)
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/storage_units/$id?format=pdf"
+    response = _elabftw_request(url; accept="application/pdf")
+    write(filepath, response.body)
+    return filepath
+end
+
+"""
     create_storage_unit(; name, parent_id=nothing, capacity=nothing) -> Int
 
 Create a storage unit. Returns the new unit's ID. Pass `parent_id` to nest

@@ -94,7 +94,7 @@ function update_experiment(id::Int;
 end
 
 """
-    upload_to_experiment(id::Int, filepath::String; comment) -> Int
+    upload_to_experiment(id::Int, filepath::String; comment, group_id=nothing) -> Int
 
 Upload a file attachment to an experiment. Returns the upload ID.
 
@@ -102,14 +102,20 @@ Upload a file attachment to an experiment. Returns the upload ID.
 - `id::Int` — Experiment ID
 - `filepath::String` — Path to file to upload
 - `comment::String` — Optional comment for the attachment
+- `group_id::Int` — Attachment group of this experiment to upload into
+  (eLabFTW 6.1.0). Omitted means the Default group.
+
+To attach generated text (JSON, a MOL file, ...) without writing a file first,
+use [`create_upload_from_string`](@ref).
 
 # Example
 ```julia
 upload_id = upload_to_experiment(42, "figures/fit.pdf"; comment="Peak fit figure")
 ```
 """
-function upload_to_experiment(id::Int, filepath::String; comment::String="")
-    return _upload_to_entity("experiments", id, filepath; comment=comment)
+function upload_to_experiment(id::Int, filepath::String; comment::String="",
+                              group_id::Union{Int, Nothing}=nothing)
+    return _upload_to_entity("experiments", id, filepath; comment=comment, group_id=group_id)
 end
 
 """
@@ -232,7 +238,10 @@ duplicate_experiment(id::Int; copy_files::Bool=false, link_to_original::Bool=tru
 """
     list_experiments(; limit, offset, order, sort,
                      cat, owner, state, status, scope,
-                     related, related_origin, full) -> Vector{Dict}
+                     related, related_origin, full,
+                     compound, extra_fields, reaction_q, reaction_structure,
+                     reaction_structure_type, reaction_exact, reaction_role,
+                     reaction_compound, reaction_item, reaction_key) -> Vector{Dict}
 
 List experiments from eLabFTW with pagination, sorting, and filtering.
 
@@ -249,6 +258,27 @@ List experiments from eLabFTW with pagination, sorting, and filtering.
 - `related::Int` + `related_origin::Symbol` — restrict to items linked to this entity
   (`related_origin` is `:experiments` or `:items`)
 - `full::Int` — `1` returns all columns of each entry; `0` or omitted returns default columns
+
+eLabFTW 6.1.0 adds (each is sent only when set):
+
+- `compound::Int` — only entries linked to this compound
+- `extra_fields::Vector{String}` — names of custom fields (keys of
+  `metadata.extra_fields`) to return. Each entry that has one of them gets an
+  `extra_fields_values` object keyed by name, holding `value`, `values`,
+  `unit`, and `type`. Does not filter the results. At most 20 names, sent as
+  repeated `extra_fields[]=`.
+- `reaction_q::String` — text in a reaction's title, conditions, atmosphere, or
+  a component's name or formula
+- `reaction_structure::String` — a SMILES (substructure match) or an InChIKey
+  (same connectivity) that a reaction component must match
+- `reaction_structure_type` — `:smarts` to read `reaction_structure` as a SMARTS pattern
+- `reaction_exact::Bool` — with `reaction_structure`, require the full InChIKey
+  or fingerprint (sent as `reaction_exact=1`; default `false` sends nothing)
+- `reaction_role` — restrict the structure, compound and item filters to one
+  role: `:reactant`, `:reagent`, `:catalyst`, `:solvent`, or `:product`
+- `reaction_compound::Int` — a reaction component linked to this compound
+- `reaction_item::Int` — a reaction component linked to this resource
+- `reaction_key::String` — same transformation: a reaction's 64-hex `reaction_key`
 
 # Examples
 ```julia
@@ -267,7 +297,20 @@ list_experiments(related=42, related_origin=:items)
 
 # All columns
 list_experiments(full=1)
+
+# Show two custom fields alongside each entry
+for e in list_experiments(extra_fields=["Concentration", "Solvent"])
+    v = get(e, "extra_fields_values", Dict())
+    println(e["title"], ": ", get(get(v, "Solvent", Dict()), "value", "-"))
+end
+
+# Experiments where a palladium catalyst appears in a reaction
+list_experiments(reaction_structure="[Pd]", reaction_role=:catalyst)
 ```
+
+# Throws
+- `ArgumentError` — more than 20 `extra_fields`, an unknown `reaction_role` or
+  `reaction_structure_type`, or a malformed `reaction_key`.
 """
 function list_experiments(;
     limit::Int = 20,
@@ -282,21 +325,40 @@ function list_experiments(;
     related::Union{Int, Nothing} = nothing,
     related_origin::Union{Symbol, Nothing} = nothing,
     full::Union{Int, Nothing} = nothing,
+    compound::Union{Int, Nothing} = nothing,
+    extra_fields::AbstractVector{<:AbstractString} = String[],
+    reaction_q::Union{AbstractString, Nothing} = nothing,
+    reaction_structure::Union{AbstractString, Nothing} = nothing,
+    reaction_structure_type::Union{Symbol, String, Nothing} = nothing,
+    reaction_exact::Bool = false,
+    reaction_role::Union{Symbol, String, Nothing} = nothing,
+    reaction_compound::Union{Int, Nothing} = nothing,
+    reaction_item::Union{Int, Nothing} = nothing,
+    reaction_key::Union{AbstractString, Nothing} = nothing,
 )
     return _list_entities("experiments";
         limit=limit, offset=offset, order=order, sort=sort,
         cat=cat, owner=owner, state=state, status=status, scope=scope,
-        related=related, related_origin=related_origin, full=full)
+        related=related, related_origin=related_origin, full=full,
+        compound=compound, extra_fields=extra_fields,
+        reaction_q=reaction_q, reaction_structure=reaction_structure,
+        reaction_structure_type=reaction_structure_type, reaction_exact=reaction_exact,
+        reaction_role=reaction_role, reaction_compound=reaction_compound,
+        reaction_item=reaction_item, reaction_key=reaction_key)
 end
 
 """
     search_experiments(; query, tags, limit, offset, order, sort,
                        cat, owner, state, status, scope, extended,
-                       related, related_origin, full) -> Vector{Dict}
+                       related, related_origin, full,
+                       compound, extra_fields, reaction_q, reaction_structure,
+                       reaction_structure_type, reaction_exact, reaction_role,
+                       reaction_compound, reaction_item, reaction_key) -> Vector{Dict}
 
 Search experiments in eLabFTW by text query, tags, and other filters.
 
-All `list_experiments` filter kwargs apply, plus:
+All `list_experiments` filter kwargs apply (including the 6.1.0 `compound`,
+`extra_fields`, and `reaction_*` keywords), plus:
 
 - `query::String` — Full-text search (title, body, elabid). Maps to `q=`.
 - `tags::Vector{String}` — Entries must have ALL listed tags.
@@ -308,6 +370,7 @@ search_experiments(query="CN stretch")
 search_experiments(tags=["ftir", "nh4scn"])
 search_experiments(state=2, cat=[7, 12])
 search_experiments(extended="rating:>3")
+search_experiments(query="Suzuki", reaction_structure="c1ccccc1", reaction_role=:reactant)
 ```
 """
 function search_experiments(;
@@ -326,11 +389,26 @@ function search_experiments(;
     related::Union{Int, Nothing} = nothing,
     related_origin::Union{Symbol, Nothing} = nothing,
     full::Union{Int, Nothing} = nothing,
+    compound::Union{Int, Nothing} = nothing,
+    extra_fields::AbstractVector{<:AbstractString} = String[],
+    reaction_q::Union{AbstractString, Nothing} = nothing,
+    reaction_structure::Union{AbstractString, Nothing} = nothing,
+    reaction_structure_type::Union{Symbol, String, Nothing} = nothing,
+    reaction_exact::Bool = false,
+    reaction_role::Union{Symbol, String, Nothing} = nothing,
+    reaction_compound::Union{Int, Nothing} = nothing,
+    reaction_item::Union{Int, Nothing} = nothing,
+    reaction_key::Union{AbstractString, Nothing} = nothing,
 )
     return _list_entities("experiments";
         query=query, tags=tags, limit=limit, offset=offset, order=order, sort=sort,
         cat=cat, owner=owner, state=state, status=status, scope=scope,
-        extended=extended, related=related, related_origin=related_origin, full=full)
+        extended=extended, related=related, related_origin=related_origin, full=full,
+        compound=compound, extra_fields=extra_fields,
+        reaction_q=reaction_q, reaction_structure=reaction_structure,
+        reaction_structure_type=reaction_structure_type, reaction_exact=reaction_exact,
+        reaction_role=reaction_role, reaction_compound=reaction_compound,
+        reaction_item=reaction_item, reaction_key=reaction_key)
 end
 
 # Experiment sub-resources: uploads, steps
@@ -404,12 +482,14 @@ Delete a file upload from an experiment.
 delete_experiment_upload(id::Int, upload_id::Int) = _delete_entity_upload("experiments", id, upload_id)
 
 """
-    add_step(id, body) -> Int
+    add_step(id, body; group_id=nothing) -> Int
 
 Add an analysis step to an experiment. Returns the step ID.
 
 Steps track the procedure used in an analysis (e.g., "Load raw data",
 "Fit single exponential with IRF"). Use `finish_step` to mark completed.
+Pass `group_id` (eLabFTW 6.1.0) to create the step in a step group of this
+experiment; omitted means the Default group.
 
 # Example
 ```julia
@@ -419,7 +499,8 @@ s2 = add_step(id, "Fit single exponential with IRF")
 finish_step(id, s1)
 ```
 """
-add_step(id::Int, body::String) = _add_entity_step("experiments", id, body)
+add_step(id::Int, body::String; group_id::Union{Int, Nothing}=nothing) =
+    _add_entity_step("experiments", id, body; group_id=group_id)
 
 """
     list_steps(id) -> Vector{Dict}
@@ -458,27 +539,35 @@ Delete an analysis step from an experiment.
 delete_step(id::Int, step_id::Int) = _delete_entity_step("experiments", id, step_id)
 
 """
-    update_step(id::Int, step_id::Int; body=nothing, deadline=nothing, is_immutable=nothing)
+    update_step(id::Int, step_id::Int; body=nothing, deadline=nothing, is_immutable=nothing, group_id=nothing)
 
-Update a step's body, deadline, or immutability. At least one field must
-be provided. `deadline` is a datetime string (`"YYYY-MM-DD HH:MM:SS"`);
+Update a step's body, deadline, immutability, or group. At least one field
+must be provided. `deadline` is a datetime string (`"YYYY-MM-DD HH:MM:SS"`);
 `is_immutable` is `0` or `1`.
+
+`group_id` (eLabFTW 6.1.0) moves the step to the end of that step group of
+the experiment; pass `:default` to move it back to the Default group (sent as
+JSON `null`). Immutable steps cannot be moved.
 
 # Example
 ```julia
 update_step(42, 7; body="Baseline correct using the Rubberband algorithm")
 update_step(42, 7; deadline="2026-05-01 12:00:00")
+update_step(42, 7; group_id=3)          # move into step group 3
+update_step(42, 7; group_id=:default)   # back to the Default group
 ```
 
 # Throws
-- `ArgumentError` — no fields provided, or `is_immutable` outside `{0, 1}`.
+- `ArgumentError` — no fields provided, `is_immutable` outside `{0, 1}`, or
+  a `group_id` Symbol other than `:default`.
 """
 update_step(id::Int, step_id::Int;
     body::Union{String, Nothing}=nothing,
     deadline::Union{AbstractString, DateTime, Nothing}=nothing,
     is_immutable::Union{Int, Nothing}=nothing,
+    group_id::Union{Int, Symbol, Nothing}=nothing,
 ) = _update_entity_step("experiments", id, step_id;
-    body=body, deadline=deadline, is_immutable=is_immutable)
+    body=body, deadline=deadline, is_immutable=is_immutable, group_id=group_id)
 
 """
     notif_step(id::Int, step_id::Int)

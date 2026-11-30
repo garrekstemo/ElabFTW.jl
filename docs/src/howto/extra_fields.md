@@ -99,6 +99,26 @@ end
 
 The output highlights near-duplicates — here `concentration_m` and `initial_conc_mg` should probably consolidate with the canonical `concentration`. `limit=0` returns the server's default page size; pass `limit=-1` for all keys in one response.
 
+By default the server looks in experiments and items. On eLabFTW 6.1.0, pass `type` to look in one entity type only, for example the keys your resource templates define:
+
+```julia
+search_extra_fields_keys(type=:items_types)            # or :experiments, :items, :experiments_templates
+```
+
+## Reading Field Values in a Listing
+
+On eLabFTW 6.1.0, `list_*` and `search_*` take `extra_fields`, a list of up to 20 field names. Each returned entry that has one of those fields gets an `extra_fields_values` object, so you can tabulate values without fetching every entry:
+
+```julia
+for s in search_items(cat=sample_type, extra_fields=["purity", "supplier"])
+    v = get(s, "extra_fields_values", Dict())
+    purity = get(get(v, "purity", Dict()), "value", "-")
+    println(rpad(s["title"], 30), purity)
+end
+```
+
+Each value holds `value` (multiple values joined with a comma), `values` (an array), `unit`, and `type`. Entries without the field don't get that key. `extra_fields` does not filter the results; combine it with `query`, `cat`, or `extended` for that.
+
 ## Building a Template: Items Type with Default Fields
 
 An items type (a.k.a. resource template) defines the default body and metadata for every new item created under it. Create it with `create_items_type` and pass a `metadata` Dict that describes the schema users should start from:
@@ -150,7 +170,14 @@ schema["extra_fields"]["lot_number"] = Dict(
 update_items_type(sample_type; metadata=schema)
 ```
 
-Existing items are *not* rewritten when you edit the template — the template only seeds new entries. Propagate a schema change to historical items with a [batch update](batch_operations.md) that merges new fields into each item's existing metadata.
+Existing items are *not* rewritten when you edit the template — the template only seeds new entries. On eLabFTW 6.1.0, push the change to the items created from it with `update_entries_from_template`. It adds missing tags, links and custom fields to each writable entry and keeps existing field definitions and values. Locked, archived and deleted entries are skipped:
+
+```julia
+res = update_entries_from_template(:items_types, sample_type)
+println(res["updated"], " updated, ", res["skipped"], " skipped")
+```
+
+The same works for experiment templates with `:experiments_templates`. On older servers, or to change existing values, use a [batch update](batch_operations.md) that merges new fields into each item's existing metadata.
 
 ## Experiments Templates Do Not Accept Metadata
 
@@ -173,7 +200,7 @@ id = ftir_experiment("FTIR: NH4SCN in DMF";
 
 ## See Also
 
-- [Templates](../reference/templates.md) — `create_items_type`, `update_items_type`, `create_experiment_template`
+- [Templates](../reference/templates.md) — `create_items_type`, `update_items_type`, `create_experiment_template`, `update_entries_from_template`
 - [Utility](../reference/utility.md) — `search_extra_fields_keys`
 - [Experiments](../reference/experiments.md) — `create_experiment`, `update_experiment` (metadata kwarg)
 - [Items](../reference/items.md) — `create_item`, `update_item` (metadata kwarg)

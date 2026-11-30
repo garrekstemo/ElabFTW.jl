@@ -8,8 +8,72 @@ and this project adheres to
 
 ## [Unreleased]
 
+Syncs the client to eLabFTW API v2 6.1.0 (from 6.0.5).
+
+### Added
+
+- Reactions: `list_reactions`, `get_reaction`, `create_reaction`,
+  `update_reaction`, `delete_reaction`, `calculate_reaction` and
+  `download_reaction_preview` for experiments, items and their templates.
+  `update_reaction` sends the `version` the server requires for an update,
+  reading it first when you don't pass one. `list_reactions(...; history_of=id)`
+  reads revision snapshots. `reaction_component` builds a component and checks
+  its role against `REACTION_ROLES`. New how-to: "Reactions and
+  Stoichiometry".
+- Reaction and compound search: `list_*` / `search_*` for experiments and
+  items accept `compound`, `reaction_q`, `reaction_structure`,
+  `reaction_structure_type`, `reaction_exact`, `reaction_role`,
+  `reaction_compound`, `reaction_item` and `reaction_key`, plus
+  `extra_fields` (up to 20 custom-field names, returned as
+  `extra_fields_values`).
+- Step and upload groups: `list_/get_/create_/rename_/delete_step_group`,
+  `reorder_step_groups`, `reorder_steps`, and the `upload` equivalents
+  ending in `reorder_uploads`. `reorder_steps` / `reorder_uploads` move
+  entries between the Default group and named groups.
+- `group_id` keyword on `add_step` / `add_item_step`, `update_step` /
+  `update_item_step` (`group_id=:default` moves a step back to the Default
+  group) and `upload_to_experiment` / `upload_to_item`.
+- GHS hazard statements on compounds: `list_ghs_statements`,
+  `list_compound_ghs_statements`, `get_compound_ghs_statement`,
+  `add_compound_ghs_statement`, `remove_compound_ghs_statement`. The
+  `create_compound` / `update_compound` docs cover `ghs_signal_word`,
+  `ghs_statements` and the new permission fields.
+- Recurring bookings: `create_event(...; recurrence)`,
+  `list_event_recurrences`, `update_event_recurrences`,
+  `delete_event_recurrences`.
+- Booking approvals and filters: `decide_event_approval`,
+  `list_item_events`, `update_event(...; item)` (detaches an occurrence
+  from its series), and `approval_status`, `userid`, `approver`, `start`,
+  `end_` filters on `list_events`.
+- `create_upload_from_string`, `download_storage_unit_hazards` (hazards
+  sheet PDF), `update_entries_from_template` (pushes a template's changes to
+  entries made from it), `color_fg` on `create_category` /
+  `update_category`, a `type` filter on `search_extra_fields_keys`, and the
+  `"qrsvg"` export format.
+- `create_compound` refuses to overwrite an existing compound. Compounds
+  are shared across the instance, and when a unique identifier (CAS number,
+  InChIKey, PubChem CID, ...) matches an existing compound you can edit,
+  eLabFTW 6.1 does not create a new one. It returns the existing compound
+  and overwrites it: the name, molecular weight reset to 0, and hazard
+  flags cleared. `create_compound` now searches for each identifier first
+  and throws an `ArgumentError` naming the match. `overwrite_existing=true`
+  opts out of the check, and a warning is logged if the server still
+  reports an existing compound.
+- `list_compounds(; q)` text search over names and identifiers.
+- Reaction components get `planned_basis` / `actual_basis` filled in from
+  their unit when left out. The server assumes `mass` otherwise and rejects
+  e.g. a solvent given in `mL`.
+
 ### Fixed
 
+- `update_compound` sent hazard flags (`is_toxic=1`, ...) as numbers. The
+  server only treats the string `"on"` as set on PATCH, so every flag sent
+  this way was silently stored as 0, which cleared any flag you meant to
+  set. Flags are now sent as `"on"` / `"off"`, and `true` / `false` work
+  too. Found on a live eLabFTW 6.1.0 server.
+- `link_compound` / `list_compound_links` used `/{entity_type}/{id}/compounds`,
+  which the server rejects; they now use `/compounds_links` as the spec says.
+  Found by a live test on eLabFTW 6.1.0.
 - The monthly upstream API check now compares against the highest eLabFTW
   release by version number. It used `releases/latest`, which returned the
   5.6.15 backport published after 6.0.5 and filed a false "spec changed"
@@ -17,6 +81,12 @@ and this project adheres to
 
 ### Changed
 
+- Upstream API snapshot bumped to 6.1.0. Where the snapshot and the server
+  disagree, the client follows the server: `create_upload_from_string` sends
+  `action=createfromstring` (the spec says `create_from_string`).
+- The test mock server takes per-feature route hooks from `test/mock_*.jl`
+  files, and `Pkg.test(test_args=["reactions"])` runs only the named
+  6.1.0 test files.
 - CI: cancel superseded runs on a PR, and time out test jobs after 30 min.
 - Catch network errors as `HTTP.ConnectError` / `HTTP.TimeoutError`
   instead of the `HTTP.Exceptions.*` names that HTTP.jl 2 deprecates (both

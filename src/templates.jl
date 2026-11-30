@@ -205,3 +205,41 @@ function delete_items_type(id::Int)
     _elabftw_delete(url)
     return nothing
 end
+
+# =============================================================================
+# Propagating template changes
+# =============================================================================
+
+"""
+    update_entries_from_template(entity_type::Symbol, id::Int) -> Dict
+
+Push a template's tags, links and custom fields to the entries created from it
+(eLabFTW 6.1.0 `updateentries` action, `PATCH /{entity_type}/{id}`).
+`entity_type` is `:experiments_templates` (experiment templates) or
+`:items_types` (resource templates).
+
+Missing tags, links and custom fields are added to every writable entry made
+from the template; existing field definitions and values are kept. Locked,
+archived and deleted entries are left alone. Returns the parsed server
+response. The spec's prose says it "returns updated and skipped counts"
+(e.g. `Dict("updated" => 4, "skipped" => 1)`) but gives no response schema,
+so check the keys against your server.
+
+# Example
+```julia
+update_items_type(12; metadata=new_schema)
+res = update_entries_from_template(:items_types, 12)
+println(res["updated"], " entries updated, ", res["skipped"], " skipped")
+```
+
+# Throws
+- `ArgumentError` — `entity_type` is not `:experiments_templates` or `:items_types`.
+"""
+function update_entries_from_template(entity_type::Symbol, id::Int)
+    _check_enabled()
+    entity_type === :experiments_templates || entity_type === :items_types ||
+        throw(ArgumentError("update_entries_from_template: entity_type must be :experiments_templates or :items_types; got :$entity_type"))
+    url = "$(_elabftw_config.url)/api/v2/$entity_type/$id"
+    response = _elabftw_patch(url, Dict{String, Any}("action" => "updateentries"))
+    return JSON.parse(String(response.body))
+end

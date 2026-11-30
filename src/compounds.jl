@@ -1,18 +1,22 @@
 # Compound CRUD and linking
 
 """
-    list_compounds(; limit=20, offset=0) -> Vector{Dict}
+    list_compounds(; limit=20, offset=0, q=nothing) -> Vector{Dict}
 
-List compounds in eLabFTW.
+List compounds in eLabFTW. `q` is a text search over the names,
+identifiers (CAS, InChIKey, PubChem CID, ...), formula and GHS codes.
 
 # Example
 ```julia
 compounds = list_compounds()
+list_compounds(q="67-56-1")
 ```
 """
-function list_compounds(; limit::Int=20, offset::Int=0)
+function list_compounds(; limit::Int=20, offset::Int=0,
+                        q::Union{AbstractString, Nothing}=nothing)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds?limit=$limit&offset=$offset"
+    isnothing(q) || (url *= "&q=" * HTTP.escapeuri(String(q)))
     response = _elabftw_request(url)
     return JSON.parse(String(response.body))
 end
@@ -31,6 +35,15 @@ Commonly used:
 - Hazard flags (`0` or `1`) — `is_corrosive`, `is_explosive`, `is_flammable`,
   `is_gas_under_pressure`, `is_hazardous2env`, `is_hazardous2health`,
   `is_oxidising`, `is_radioactive`, `is_serious_health_hazard`, `is_toxic`
+- GHS (eLabFTW 6.1) — `ghs_signal_word` (`"Danger"` or `"Warning"`) and
+  `ghs_statements`, a vector of statement codes (or one text) such as
+  `["H225", "H319", "P210"]`; unknown codes are ignored by the server. To add
+  or remove single codes later, see [`add_compound_ghs_statement`](@ref).
+- Permissions (eLabFTW 6.1) — `canread_base` / `canwrite_base` (`10` owner only,
+  `20` owner + admins, `30` team, `40` everyone with an account, `50` same,
+  anonymous users never see compounds) and `canread` / `canwrite`, JSON
+  strings such as `"{\"teams\": [4], \"users\": [42], \"teamgroups\": []}"`.
+  Defaults at creation: read `30`, write `20`.
 
 See [`update_compound`](@ref) for the full writable field set.
 
@@ -38,20 +51,99 @@ See [`update_compound`](@ref) for the full writable field set.
 ```julia
 id = create_compound(name="NH4SCN", cas_number="1762-95-4")
 id = create_compound(name="Benzene", cas_number="71-43-2",
-                     is_flammable=1, is_toxic=1, is_hazardous2health=1)
+                     is_flammable=1, is_toxic=1, is_hazardous2health=1,
+                     ghs_signal_word="Danger", ghs_statements=["H225", "H350"])
 ```
 
 To pull metadata straight from PubChem, use [`import_compound`](@ref).
+
+!!! warning "The server overwrites an existing compound instead of failing"
+    Compounds are shared across the whole instance. If an identifier the
+    server treats as unique (`cas_number`, `inchi_key`, `pubchem_cid`, ...)
+    matches an existing compound you can edit, eLabFTW 6.1 does not create a
+    new one: it returns the existing ID and overwrites that compound. It sets
+    the name and the other values you sent, resets `molecular_weight` to 0,
+    and clears every `is_*` hazard flag you did not set, even ones the
+    request never mentioned. Compounds have no revision history, so this
+    can't be undone.
+
+    So `create_compound` first searches for each identifier you pass, and
+    throws an `ArgumentError` naming the existing compound if one matches.
+    Use that compound's ID (e.g. with [`link_compound`](@ref)) or edit it
+    with [`update_compound`](@ref). Pass `overwrite_existing=true` only if
+    you really mean to overwrite it. A warning is still logged if the
+    server reports a compound it had already (e.g. one your search could
+    not see).
+
+    The server also ignores `molecular_weight` on create, so set it
+    afterwards with [`update_compound`](@ref).
 """
-function create_compound(; name::AbstractString, kwargs...)
+function create_compound(; name::AbstractString, overwrite_existing::Bool=false, kwargs...)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds"
     payload = Dict{String, Any}("name" => String(name))
     for (k, v) in kwargs
         payload[String(k)] = v
     end
+    overwrite_existing || _refuse_existing_compound(payload)
     response = _elabftw_post(url, payload)
-    return _parse_id_from_response(response)
+    id = _parse_id_from_response(response)
+    any(k -> k in _COMPOUND_UNIQUE_KEYS, keys(payload)) && _warn_if_compound_upserted(id, payload)
+    return id
+end
+
+# Identifiers the server treats as unique (Compounds::UNIQUE_KEYS in eLabFTW
+# 6.1). Creating a compound with one that already exists does not fail: the
+# server returns the existing compound and overwrites its fields (name
+# included) with the non-empty values sent.
+const _COMPOUND_UNIQUE_KEYS = Set([
+    "cas_number", "chebi_id", "chembl_id", "dea_number", "drugbank_id",
+    "dsstox_id", "ec_number", "hmdb_id", "inchi_key", "kegg_id",
+    "metabolomics_wb_id", "nci_code", "nikkaji_number", "pharmgkb_id",
+    "pharos_ligand_id", "pubchem_cid", "rxcui", "unii", "wikidata", "wikipedia",
+])
+
+# Pre-flight: find a readable compound that matches any unique identifier in
+# `payload` exactly, and refuse to send the create that would overwrite it.
+function _refuse_existing_compound(payload::Dict)
+    for key in sort([k for k in keys(payload) if k in _COMPOUND_UNIQUE_KEYS])
+        val = strip(string(payload[key]))
+        isempty(val) && continue
+        for c in list_compounds(q=val, limit=100)
+            existing = get(c, key, nothing)
+            (isnothing(existing) || strip(string(existing)) != val) && continue
+            throw(ArgumentError(
+                "create_compound: compound $(c["id"]) (\"$(get(c, "name", ""))\") already has " *
+                "$key = $val. Creating would overwrite that shared compound (name, " *
+                "molecular weight, hazard flags). Use compound $(c["id"]) instead, or pass " *
+                "overwrite_existing=true if you really mean to overwrite it."))
+        end
+    end
+    return nothing
+end
+
+function _warn_if_compound_upserted(id::Int, payload::Dict)
+    c = try
+        get_compound(id)
+    catch
+        return nothing
+    end
+    created = _parse_elab_datetime(get(c, "created_at", nothing))
+    modified = _parse_elab_datetime(get(c, "modified_at", nothing))
+    (isnothing(created) || isnothing(modified)) && return nothing
+    if modified - created > Dates.Second(60)
+        keys_sent = join(sort([k for k in keys(payload) if k in _COMPOUND_UNIQUE_KEYS]), ", ")
+        @warn "create_compound matched existing compound $id (created $(c["created_at"])) " *
+              "by a unique identifier ($keys_sent). Instead of creating a new compound, the " *
+              "server overwrote that one: name and the fields you sent, molecular weight " *
+              "reset to 0, and unset hazard flags cleared."
+    end
+    return nothing
+end
+
+function _parse_elab_datetime(s)
+    s isa AbstractString || return nothing
+    return tryparse(Dates.DateTime, replace(first(s, 19), " " => "T"))
 end
 
 """
@@ -69,17 +161,26 @@ end
 """
     update_compound(id::Int; kwargs...) -> Dict
 
-Update a compound's fields. All keyword arguments are forwarded verbatim
-to the server — there are ~30 accepted fields so an open interface is
-more practical than a full kwarg enumeration.
+Update a compound's fields. Keyword arguments are forwarded to the server
+(there are ~30 accepted fields, so an open interface is more practical than
+a full kwarg enumeration), except that hazard flags are converted as below.
 
 Commonly updated fields:
 - `name::String`, `cas_number::String`, `smiles::String`, `inchi::String`
 - `inchi_key::String`, `iupac_name::String`, `molecular_formula::String`
 - `pubchem_cid::Int`
-- Hazard flags (`0` or `1`): `is_corrosive`, `is_flammable`, `is_toxic`,
-  `is_explosive`, `is_oxidising`, `is_radioactive`, `is_hazardous2env`,
-  `is_hazardous2health`, `is_serious_health_hazard`, ...
+- Hazard flags (`true`/`false` or `1`/`0`): `is_corrosive`, `is_flammable`,
+  `is_toxic`, `is_explosive`, `is_oxidising`, `is_radioactive`,
+  `is_hazardous2env`, `is_hazardous2health`, `is_serious_health_hazard`, ...
+  On PATCH the server only treats the string `"on"` as set and stores
+  anything else, `1` and `true` included, as `0`. This function sends
+  `"on"` / `"off"` for you.
+- `ghs_signal_word`, `ghs_statements` (codes), `canread_base`, `canwrite_base`,
+  `canread`, `canwrite` — see [`create_compound`](@ref) for their meaning.
+
+Read responses carry `ghs_signal_word`, `ghs_codes` (comma-separated) and, for
+a single compound, `ghs_statements` (full statement objects) and
+`has_write_access`.
 
 Returns the updated compound record.
 
@@ -96,10 +197,21 @@ update_compound(42; name="Caffeine (verified)", is_toxic=1)
 function update_compound(id::Int; kwargs...)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds/$id"
-    payload = Dict{String, Any}(String(k) => v for (k, v) in kwargs)
+    payload = Dict{String, Any}(String(k) => _compound_patch_value(String(k), v) for (k, v) in kwargs)
     isempty(payload) && return get_compound(id)
     response = _elabftw_patch(url, payload)
     return JSON.parse(String(response.body))
+end
+
+# eLabFTW 6.1 CompoundParams runs every `is_*` flag through
+# Filter::onToBinary on PATCH: only "on" becomes 1, so a plain 1/true would
+# silently clear the flag. (Create takes booleans, so create_compound is fine.)
+function _compound_patch_value(key::String, v)
+    startswith(key, "is_") || return v
+    v isa AbstractString && return v
+    v isa Bool && return v ? "on" : "off"
+    v isa Integer && v in (0, 1) && return v == 1 ? "on" : "off"
+    throw(ArgumentError("update_compound: $key must be true/false or 1/0; got $(repr(v))"))
 end
 
 """
@@ -164,7 +276,7 @@ link_compound(:experiments, 42, 7)
 function link_compound(entity_type::Symbol, entity_id::Int, compound_id::Int)
     _check_enabled()
     etype = String(entity_type)
-    url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds/$compound_id"
+    url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds_links/$compound_id"
     _elabftw_post(url, Dict{String, Any}())
     return nothing
 end
@@ -182,7 +294,87 @@ compounds = list_compound_links(:experiments, 42)
 function list_compound_links(entity_type::Symbol, entity_id::Int)
     _check_enabled()
     etype = String(entity_type)
-    url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds"
+    url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds_links"
     response = _elabftw_request(url)
     return JSON.parse(String(response.body))
+end
+
+"""
+    list_ghs_statements() -> Vector{Dict}
+
+List the reference GHS hazard (`H`, `EUH`) and precautionary (`P`) statements
+that can be added to a compound (`GET /ghs_statements`). Each entry has `id`,
+`code`, `kind`, `statement` and `is_deprecated` (withdrawn statements cannot be
+added by hand). Codes are case-sensitive: `H360FD` and `H360Fd` differ.
+
+# Example
+```julia
+stmts = list_ghs_statements()
+filter(s -> s["kind"] == "H" && s["is_deprecated"] == 0, stmts)
+```
+"""
+function list_ghs_statements()
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/ghs_statements"
+    response = _elabftw_request(url)
+    return JSON.parse(String(response.body))
+end
+
+"""
+    list_compound_ghs_statements(cid::Int) -> Vector{Dict}
+
+List the GHS statements of compound `cid`: hazard (`H`, `EUH`) statements
+first, then precautionary (`P`) ones.
+"""
+function list_compound_ghs_statements(cid::Int)
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements"
+    response = _elabftw_request(url)
+    return JSON.parse(String(response.body))
+end
+
+"""
+    get_compound_ghs_statement(cid::Int, sid::Int) -> Dict
+
+Retrieve one GHS statement of compound `cid`. `sid` is the statement ID from
+[`list_ghs_statements`](@ref).
+"""
+function get_compound_ghs_statement(cid::Int, sid::Int)
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements/$sid"
+    response = _elabftw_request(url)
+    return JSON.parse(String(response.body))
+end
+
+"""
+    add_compound_ghs_statement(cid::Int, code::AbstractString) -> Int
+
+Add the GHS statement with the given `code` (e.g. `"H225"`, `"P301+P316"`) to
+compound `cid`. Returns the statement ID. The code must be in
+[`list_ghs_statements`](@ref) and not withdrawn, otherwise the server answers
+400; adding the same statement twice changes nothing.
+
+# Example
+```julia
+cid = create_compound(name="Ethanol", cas_number="64-17-5")
+add_compound_ghs_statement(cid, "H225")
+```
+"""
+function add_compound_ghs_statement(cid::Int, code::AbstractString)
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements"
+    response = _elabftw_post(url, Dict{String, Any}("code" => String(code)))
+    return _parse_id_from_response(response)
+end
+
+"""
+    remove_compound_ghs_statement(cid::Int, sid::Int)
+
+Remove the GHS statement `sid` (a statement ID, not a code) from compound `cid`.
+"""
+function remove_compound_ghs_statement(cid::Int, sid::Int)
+    _check_enabled()
+    url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements/$sid"
+    _elabftw_delete(url)
+    return nothing
 end

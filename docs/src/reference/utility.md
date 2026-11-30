@@ -30,3 +30,9 @@ import_file
 create_export
 download_export
 ```
+
+## Attachments from Strings
+
+```@docs
+create_upload_from_string
+```
