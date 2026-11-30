@@ -24,7 +24,7 @@ end
 
 function _check_reaction_components(fname::String, components)
     for c in components
-        role = get(c, "role", get(c, :role, nothing))
+        role = c isa NamedTuple ? get(c, :role, nothing) : get(c, "role", get(c, :role, nothing))
         isnothing(role) || _check_reaction_role(fname, role)
     end
     return collect(components)

@@ -220,8 +220,10 @@ Push a template's tags, links and custom fields to the entries created from it
 
 Missing tags, links and custom fields are added to every writable entry made
 from the template; existing field definitions and values are kept. Locked,
-archived and deleted entries are left alone. Returns the server's counts,
-e.g. `Dict("updated" => 4, "skipped" => 1)`.
+archived and deleted entries are left alone. Returns the parsed server
+response. The spec's prose says it "returns updated and skipped counts"
+(e.g. `Dict("updated" => 4, "skipped" => 1)`) but gives no response schema,
+so check the keys against your server.
 
 # Example
 ```julia

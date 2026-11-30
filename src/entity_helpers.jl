@@ -167,15 +167,15 @@ function _list_entities(entity_type::String;
     related_origin::Union{Symbol, Nothing} = nothing,
     full::Union{Int, Nothing} = nothing,
     compound::Union{Int, Nothing} = nothing,
-    extra_fields::Vector{String} = String[],
-    reaction_q::Union{String, Nothing} = nothing,
-    reaction_structure::Union{String, Nothing} = nothing,
+    extra_fields::AbstractVector{<:AbstractString} = String[],
+    reaction_q::Union{AbstractString, Nothing} = nothing,
+    reaction_structure::Union{AbstractString, Nothing} = nothing,
     reaction_structure_type::Union{Symbol, String, Nothing} = nothing,
     reaction_exact::Bool = false,
     reaction_role::Union{Symbol, String, Nothing} = nothing,
     reaction_compound::Union{Int, Nothing} = nothing,
     reaction_item::Union{Int, Nothing} = nothing,
-    reaction_key::Union{String, Nothing} = nothing,
+    reaction_key::Union{AbstractString, Nothing} = nothing,
 )
     _check_enabled()
     _check_search_610(extra_fields, reaction_structure_type, reaction_role, reaction_key)
