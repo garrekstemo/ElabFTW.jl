@@ -26,6 +26,10 @@ clear_experiment_tags
 
 ## Uploads
 
+On eLabFTW 6.1.0, `upload_to_experiment` takes a `group_id` to upload into an
+attachment group, and [`create_upload_from_string`](@ref) attaches generated
+content without a local file.
+
 ```@docs
 upload_to_experiment
 list_experiment_uploads
@@ -35,6 +39,10 @@ delete_experiment_upload
 ```
 
 ## Steps
+
+On eLabFTW 6.1.0, `add_step` and `update_step` take a `group_id` to place or
+move a step in a step group (`update_step(...; group_id=:default)` moves it
+back to the Default group).
 
 ```@docs
 add_step

@@ -12,7 +12,8 @@ delete_team_tag
 
 ## Categories
 
-Categories are lightweight `(title, color)` labels that experiments and
+Categories are lightweight `(title, color)` labels (plus a `color_fg` text
+color on eLabFTW 6.1.0) that experiments and
 items reference via their `category` field. `entity_type` is `:experiments`
 or `:items`.
 

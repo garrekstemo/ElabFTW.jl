@@ -12,6 +12,7 @@ Track physical storage locations for inventory items. Two concepts:
 ```@docs
 list_storage_units
 get_storage_unit
+download_storage_unit_hazards
 create_storage_unit
 update_storage_unit
 rename_storage_unit
