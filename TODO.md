@@ -7,7 +7,6 @@ client (`elabftw/elabapi-python`).
 ## Existing backlog
 
 - [ ] Review codecov report and fill test coverage gaps
-- [ ] Register package in Julia General registry
 - [ ] Proxy project docs through garrek.org Worker (optional)
 
 ## Smaller feature gaps (worth picking up opportunistically)

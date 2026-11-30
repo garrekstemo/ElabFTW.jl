@@ -73,8 +73,8 @@ function _run_with_retry(do_request, url::String)
                     throw(RateLimitError(url, _parse_retry_after(e.response)))
                 end
                 throw(err)
-            elseif e isa HTTP.Exceptions.ConnectError ||
-                   e isa HTTP.Exceptions.TimeoutError ||
+            elseif e isa HTTP.ConnectError ||
+                   e isa HTTP.TimeoutError ||
                    e isa Base.IOError
                 throw(NetworkError(sprint(showerror, e), e))
             else

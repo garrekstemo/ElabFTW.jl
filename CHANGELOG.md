@@ -74,6 +74,10 @@ Syncs the client to eLabFTW API v2 6.1.0 (from 6.0.5).
 - `link_compound` / `list_compound_links` used `/{entity_type}/{id}/compounds`,
   which the server rejects; they now use `/compounds_links` as the spec says.
   Found by a live test on eLabFTW 6.1.0.
+- The monthly upstream API check now compares against the highest eLabFTW
+  release by version number. It used `releases/latest`, which returned the
+  5.6.15 backport published after 6.0.5 and filed a false "spec changed"
+  issue (#47).
 
 ### Changed
 
@@ -83,6 +87,11 @@ Syncs the client to eLabFTW API v2 6.1.0 (from 6.0.5).
 - The test mock server takes per-feature route hooks from `test/mock_*.jl`
   files, and `Pkg.test(test_args=["reactions"])` runs only the named
   6.1.0 test files.
+- CI: cancel superseded runs on a PR, and time out test jobs after 30 min.
+- Catch network errors as `HTTP.ConnectError` / `HTTP.TimeoutError`
+  instead of the `HTTP.Exceptions.*` names that HTTP.jl 2 deprecates (both
+  forms work on HTTP.jl 1).
+- Docs environment pins `Documenter = "1"`.
 
 ## [0.3.3] - 2026-10-05
 
