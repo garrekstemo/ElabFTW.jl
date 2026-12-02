@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+Syncs the API snapshot to eLabFTW 6.1.1 (from 6.1.0).
+
+### Changed
+
+- The 6.1.1 spec only changes `GET /instance/rors` (new `scope=all` query
+  parameter, `team_ror` response items, 403 response). The client does not wrap
+  the RORs endpoints, so no code changes; the endpoint is noted in `TODO.md`.
+
 ## [0.4.0] - 2026-11-30
 
 Syncs the client to eLabFTW API v2 6.1.0 (from 6.0.5).
