@@ -32,7 +32,10 @@ client (`elabftw/elabapi-python`).
 - [ ] **DSpace** — `/dspace` submission integration
 - [ ] **RORs** — `/instance/rors`, `/teams/{id}/rors`, `/users/{id}/rors`
       (new in eLabFTW 6.0; list/associate/remove Research Organization Registry
-      IDs; sysadmin/admin-level, so deferred with the other admin surface)
+      IDs; sysadmin/admin-level, so deferred with the other admin surface).
+      6.1.1 adds `GET /instance/rors?scope=all` (sysadmin; instance and all
+      team associations, `null` `teams_id` for the instance) and a 403 response
+      — not wrapped, as none of the RORs endpoints are
 - [ ] **User uploads** — `GET /users/{id}/uploads` per-user attachment listing
 - [ ] **Audit logs** — `GET /audit_logs` (new in 6.1.0; sysadmin only)
 - [ ] **Webhooks** — `/instance/webhooks` (sysadmin), `/teams/{id}/webhooks`
