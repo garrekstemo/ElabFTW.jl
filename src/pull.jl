@@ -49,18 +49,19 @@ const PERSONAL_FIELD = Regex(
     "application|registration|remark|note|description|id\$|template|category|tags|service", "i")
 
 """
-    measurement_fields(entry; include=MEASUREMENT_FIELD, exclude=PERSONAL_FIELD)
+    measurement_fields(entry; include=MEASUREMENT_FIELD, exclude=PERSONAL_FIELD, keys=String[])
         -> Vector{NamedTuple{(:name, :value, :unit)}}
 
 Extra fields of an entry (as returned by [`get_experiment`](@ref) or
-[`get_item`](@ref)) whose name matches `include` and does not match `exclude`.
-By default these are measurement settings such as temperature, excitation
-wavelength, laser power, atmosphere or sample mass; fields that may name a
-person (owner, manager, user, email, phone ...) or are administrative are left
-out. Pass your own `Regex` values to change the selection.
+[`get_item`](@ref)) whose name is in `keys`, or matches `include` and does not
+match `exclude`. By default these are measurement settings such as temperature,
+excitation wavelength, laser power, atmosphere or sample mass; fields that may
+name a person (owner, manager, user, email, phone ...) or are administrative are
+left out. List field names your templates use in `keys` to always include them,
+or pass your own `Regex` values to change the selection.
 """
 function measurement_fields(entry::AbstractDict; include::Regex=MEASUREMENT_FIELD,
-                            exclude::Regex=PERSONAL_FIELD)
+                            exclude::Regex=PERSONAL_FIELD, keys=String[])
     m = get(entry, "metadata", nothing)
     if m isa AbstractString
         m = isempty(m) ? nothing : JSON.parse(m)
@@ -71,15 +72,74 @@ function measurement_fields(entry::AbstractDict; include::Regex=MEASUREMENT_FIEL
     fields isa AbstractDict || return out
     for (k, f) in fields
         f isa AbstractDict || continue
-        occursin(include, k) && !occursin(exclude, k) || continue
+        (k in keys || (occursin(include, k) && !occursin(exclude, k))) || continue
         push!(out, (name=String(k), value=get(f, "value", nothing), unit=get(f, "unit", nothing)))
     end
     return sort!(out; by=x -> x.name)
 end
 
+_cell_text(html) = strip(replace(replace(html, r"<[^>]*>" => " "),
+    "&nbsp;" => " ", "&amp;" => "&", "&lt;" => "<", "&gt;" => ">", "&#39;" => "'", "&quot;" => "\"",
+    r"\s+" => " "))
+
+function _table_rows(body::AbstractString)
+    tables = Vector{Vector{String}}[]
+    for t in eachmatch(r"<table\b.*?</table>"si, body)
+        rows = Vector{String}[]
+        for r in eachmatch(r"<tr\b.*?</tr>"si, t.match)
+            push!(rows, [String(_cell_text(c.captures[1])) for c in eachmatch(r"<t[dh]\b[^>]*>(.*?)</t[dh]>"si, r.match)])
+        end
+        push!(tables, rows)
+    end
+    return tables
+end
+
+"""
+    form_fields(body, keys) -> Vector{NamedTuple{(:name, :value, :unit)}}
+
+Values of the form rows named in `keys`, read from the HTML `body` of an entry
+that holds a request form as tables with a data-extraction key per setting.
+Two layouts are read:
+
+- one setting per row, `label | key | value | notes`: the value of a row whose
+  second cell is in `keys`;
+- sideways tables with a row starting `metadata_key` (keys) and a row starting
+  with an entry label such as `記入欄/Entry field` (values); rows starting
+  `Example` are template text and ignored.
+
+Only the listed keys are returned, and only when they have a value; nothing
+else of the body is returned. Pass the keys of measurement settings only, never
+of personal or administrative rows. `unit` is always `nothing`.
+"""
+function form_fields(body::AbstractString, keys)
+    out = @NamedTuple{name::String, value::Any, unit::Any}[]
+    want = Set(String.(keys))
+    isempty(want) && return out
+    seen = Set{String}()
+    add!(k, v) = (k in want && !(k in seen) && !isempty(v)) && (push!(seen, k); push!(out, (name=k, value=v, unit=nothing)))
+    for rows in _table_rows(body)
+        keyrow = findfirst(r -> !isempty(r) && r[1] == "metadata_key", rows)
+        if keyrow !== nothing
+            valrow = findfirst(r -> !isempty(r) && occursin(r"記入欄|entry field"i, r[1]), rows)
+            valrow === nothing && continue
+            ks, vs = rows[keyrow], rows[valrow]
+            for j in 2:min(length(ks), length(vs))
+                add!(ks[j], vs[j])
+            end
+        else
+            for r in rows
+                length(r) >= 3 && add!(r[2], r[3])
+            end
+        end
+    end
+    return sort!(out; by=x -> x.name)
+end
+form_fields(::Nothing, keys) = @NamedTuple{name::String, value::Any, unit::Any}[]
+
 """
     pull_experiment_files(id, dest; keep=!is_generated_file, fields=true,
-                          include=MEASUREMENT_FIELD, exclude=PERSONAL_FIELD) -> NamedTuple
+                          include=MEASUREMENT_FIELD, exclude=PERSONAL_FIELD,
+                          keys=String[], form_keys=String[]) -> NamedTuple
 
 Download the raw data files of experiment `id` into the folder `dest`, under
 their eLabFTW file names, and return what is needed to index them.
@@ -94,13 +154,15 @@ their eLabFTW file names, and return what is needed to index them.
 - Files are written straight to `dest`; the download cache is not used.
 - With `fields=true` the entry is fetched to read its measurement extra
   fields ([`measurement_fields`](@ref)) and its title, category and linked
-  item titles. The entry is held in memory only. With `fields=false` only the
-  upload list is requested and those values are empty.
+  item titles (`keys` as in [`measurement_fields`](@ref)), and the request-form
+  rows named in `form_keys` ([`form_fields`](@ref)). The entry is held in memory
+  only. With `fields=false` only the upload list is requested and those values
+  are empty.
 
 Nothing else from the entry (body, comments, steps, links, uploader names) is
 returned or written.
 
-Returns `(id, title, category, item_titles, files, skipped, fields)` where
+Returns `(id, title, category, item_titles, files, skipped, fields, form)` where
 each element of `files` is `(path, name, upload_id, filesize, sha256)`.
 
 ```julia
@@ -124,10 +186,12 @@ end
 
 function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
                             keep=!is_generated_file, fields::Bool=true,
-                            include::Regex=MEASUREMENT_FIELD, exclude::Regex=PERSONAL_FIELD)
+                            include::Regex=MEASUREMENT_FIELD, exclude::Regex=PERSONAL_FIELD,
+                            keys=String[], form_keys=String[])
     _check_enabled()
     title = nothing; category = nothing; item_titles = String[]
     found = @NamedTuple{name::String, value::Any, unit::Any}[]
+    form = @NamedTuple{name::String, value::Any, unit::Any}[]
     if fields
         url = "$(_elabftw_config.url)/api/v2/$entity_type/$id"
         entry = JSON.parse(String(_elabftw_request(url).body))
@@ -137,7 +201,9 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
             t = get(l, "title", nothing)
             t isa AbstractString && push!(item_titles, t)
         end
-        found = measurement_fields(entry; include=include, exclude=exclude)
+        found = measurement_fields(entry; include=include, exclude=exclude, keys=keys)
+        body = get(entry, "body", nothing)
+        form = form_fields(body isa AbstractString ? body : nothing, form_keys)
         uploads = something(get(entry, "uploads", nothing), Any[])
         entry = nothing
     else
@@ -181,5 +247,5 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
                       filesize=size isa Integer ? Int(size) : nothing, sha256=have))
     end
     return (id=id, title=title, category=category, item_titles=item_titles,
-            files=files, skipped=skipped, fields=found)
+            files=files, skipped=skipped, fields=found, form=form)
 end
