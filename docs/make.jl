@@ -45,6 +45,7 @@ makedocs(
             "Step and Upload Groups" => "reference/groups.md",
             "Utility" => "reference/utility.md",
             "Cache" => "reference/cache.md",
+            "Raw-data Retrieval" => "reference/pull.md",
             "Provenance" => "reference/provenance.md",
             "Printing" => "reference/printing.md",
         ],
