@@ -55,6 +55,7 @@ before making API requests. Clear with `clear_elabftw_cache()`.
 module ElabFTW
 
 using HTTP, JSON, Dates
+import SHA
 
 # Infrastructure (must be loaded first)
 include("errors.jl")
@@ -89,6 +90,9 @@ include("revisions.jl")
 include("groups.jl")
 include("utility.jl")
 
+# Raw-data retrieval without keeping the entry
+include("pull.jl")
+
 # High-level provenance and printing
 include("provenance.jl")
 include("printing.jl")
@@ -109,6 +113,9 @@ export NetworkError, ParseError
 # Cache
 export clear_elabftw_cache, elabftw_cache_info
 export download_elabftw_file, download_item_upload, download_experiment_upload
+
+# Raw-data retrieval
+export pull_experiment_files, pull_item_files, is_generated_file, measurement_fields
 
 # Experiments
 export create_experiment, create_from_template

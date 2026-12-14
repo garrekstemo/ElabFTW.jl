@@ -34,6 +34,7 @@ maybe_include(name) = want(name) && isfile(joinpath(@__DIR__, "test_$(name).jl")
         if RUN_ALL
             include("test_provenance.jl")
             include("test_experiments.jl")
+            include("test_pull.jl")
             include("test_items.jl")
             include("test_comments.jl")
             include("test_templates.jl")

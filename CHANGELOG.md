@@ -8,6 +8,18 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Added
+
+- `pull_experiment_files` and `pull_item_files`: download an entry's raw data
+  files into a project folder, verified against the server's SHA-256, written
+  straight to the folder without the download cache, and return the file list,
+  the skipped generated files and the measurement extra fields. Nothing else
+  from the entry (body, comments, links, personal fields) is returned or saved.
+- `is_generated_file` (plots, photos, documents, scripts, `*_spectrum`/`*_fit`/
+  `*_plot` exports) and `measurement_fields` (extra fields that look like
+  measurement settings, leaving out personal and administrative ones).
+- New dependency: the `SHA` standard library.
+
 Syncs the API snapshot to eLabFTW 6.1.1 (from 6.1.0).
 
 ### Changed
