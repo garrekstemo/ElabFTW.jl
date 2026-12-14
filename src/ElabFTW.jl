@@ -115,7 +115,7 @@ export clear_elabftw_cache, elabftw_cache_info
 export download_elabftw_file, download_item_upload, download_experiment_upload
 
 # Raw-data retrieval
-export pull_experiment_files, pull_item_files, is_generated_file, measurement_fields
+export pull_experiment_files, pull_item_files, is_generated_file, measurement_fields, form_fields
 
 # Experiments
 export create_experiment, create_from_template

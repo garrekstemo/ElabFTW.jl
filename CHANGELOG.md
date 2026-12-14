@@ -6,7 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-## [Unreleased]
+## [0.4.0] - 2026-12-14
+
+Syncs the client to eLabFTW API v2 6.1.1 (from 6.0.5) and adds raw-data
+retrieval.
+
+Minor version bump because `create_compound` now throws when a compound with
+the same CAS, InChIKey or other unique identifier exists, where it used to
+overwrite it. Pass `overwrite_existing=true` to keep the old behavior.
 
 ### Added
 
@@ -17,27 +24,16 @@ and this project adheres to
   from the entry (body, comments, links, personal fields) is returned or saved.
 - `is_generated_file` (plots, photos, documents, scripts, `*_spectrum`/`*_fit`/
   `*_plot` exports) and `measurement_fields` (extra fields that look like
-  measurement settings, leaving out personal and administrative ones).
+  measurement settings, leaving out personal and administrative ones; a `keys`
+  list always includes named fields).
+- `form_fields(body, keys)`: the values of named rows of a request form held as
+  tables in an entry body (row layout `label | key | value | notes`, or
+  sideways tables with `metadata_key` and entry rows); `pull_experiment_files`
+  takes `form_keys` and returns them as `form`.
 - New dependency: the `SHA` standard library.
-
-Syncs the API snapshot to eLabFTW 6.1.1 (from 6.1.0).
-
-### Changed
-
 - The 6.1.1 spec only changes `GET /instance/rors` (new `scope=all` query
   parameter, `team_ror` response items, 403 response). The client does not wrap
   the RORs endpoints, so no code changes; the endpoint is noted in `TODO.md`.
-
-## [0.4.0] - 2026-11-30
-
-Syncs the client to eLabFTW API v2 6.1.0 (from 6.0.5).
-
-Minor version bump because `create_compound` now throws when a compound with
-the same CAS, InChIKey or other unique identifier exists, where it used to
-overwrite it. Pass `overwrite_existing=true` to keep the old behavior.
-
-### Added
-
 - Reactions: `list_reactions`, `get_reaction`, `create_reaction`,
   `update_reaction`, `delete_reaction`, `calculate_reaction` and
   `download_reaction_preview` for experiments, items and their templates.
