@@ -276,6 +276,7 @@ end
 # Write through a temporary file in the same folder, so an interrupted
 # download never leaves a truncated file under the final name.
 function _atomic_write(path::AbstractString, bytes)
+    isdir(path) && throw(ArgumentError("$path is a folder; give the name of the file to write"))
     dir = dirname(abspath(path))
     mkpath(dir)
     tmp, io = mktemp(dir; cleanup=false)
@@ -283,7 +284,9 @@ function _atomic_write(path::AbstractString, bytes)
         write(io, bytes)
         close(io)
         chmod(tmp, 0o644)
-        mv(tmp, path; force=true)
+        # Not `mv(...; force=true)`: that first deletes whatever is at `path`,
+        # even a whole folder.
+        Base.Filesystem.rename(tmp, path)
     catch
         close(io)
         rm(tmp; force=true)
