@@ -388,6 +388,22 @@ end
             set(up(15, "old.csv", "server"))
             reqs = requests_during(() -> @test(only(pull(dest).files).verified))
             @test !any(r -> occursin("format=binary", r), reqs)   # not downloaded again
+
+            # A folder with the name of a download is kept, with its content
+            set(up(16, "raw.csv", "x"))
+            kept = joinpath(mktempdir(), "raw.csv")
+            write(joinpath(mkdir(kept), "precious.txt"), "precious")
+            png = (state, method, rest, req) -> occursin("format=", req.target) ? HTTP.Response(200, "x") : nothing
+            for f in (() -> pull(dirname(kept)), () -> download_export(:experiments, id, kept),
+                      () -> download_reaction_preview(:experiments, id, 1, kept),
+                      () -> download_storage_unit_hazards(1, kept))
+                @test with_route(() -> caught(f), png) isa ArgumentError
+                @test readdir(dirname(kept)) == ["raw.csv"] && readdir(kept) == ["precious.txt"]
+            end
+            # A file is still replaced
+            old = joinpath(dirname(kept), "export.eln"); write(old, "old")
+            with_route(() -> download_export(:experiments, id, old), png)
+            @test read(old, String) == "x" && filemode(old) & 0o777 == 0o644
             delete_experiment(id)
         end
     finally

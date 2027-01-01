@@ -43,6 +43,12 @@ version bump because of the changes listed first.
 
 ### Fixed
 
+- Saving to a path that is an existing folder deleted the folder with everything
+  in it. It is now an `ArgumentError`. In 0.4.0 this happened in
+  `pull_experiment_files` and `pull_item_files`, when the destination had a
+  folder with the name of a file to download. The development version also had it
+  in `download_export`, `download_reaction_preview` and
+  `download_storage_unit_hazards`.
 - A batch call with a blank `query` or tag (`delete_experiments(query="",
   dry_run=false)`) passed the filter check and matched every entry.
 - `download_*_upload` could return the wrong file: the cache told files apart
