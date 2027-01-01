@@ -21,7 +21,7 @@ function list_experiment_templates(; limit::Int=20, offset::Int=0)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/experiments_templates?limit=$limit&offset=$offset"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -55,7 +55,7 @@ function get_experiment_template(id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/experiments_templates/$id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -126,7 +126,7 @@ function list_items_types(; limit::Int=20, offset::Int=0)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/items_types?limit=$limit&offset=$offset"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -137,14 +137,14 @@ Create a new items type. Returns the type ID.
 # Arguments
 - `title::String` — Type name (e.g., "Sample", "Instrument")
 - `body::String` — Default body template for new items of this type
-- `metadata::Union{Dict, AbstractString, Nothing}` — Extra fields schema (Dict is JSON-encoded; a String is sent as-is)
+- `metadata::Union{AbstractDict, AbstractString, Nothing}` — Extra fields schema (Dict is JSON-encoded; a String is sent as-is)
 
 # Example
 ```julia
 id = create_items_type(title="Sample", body="Template for lab samples")
 ```
 """
-function create_items_type(; title::String, body::String="", content_type::Int=2, metadata::Union{Dict, AbstractString, Nothing}=nothing)
+function create_items_type(; title::String, body::String="", content_type::Int=2, metadata::Union{AbstractDict, AbstractString, Nothing}=nothing)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/items_types"
     payload = Dict{String, Any}("title" => title)
@@ -166,7 +166,7 @@ function get_items_type(id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/items_types/$id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -178,7 +178,7 @@ function update_items_type(id::Int;
     title::Union{String, Nothing}=nothing,
     body::Union{String, Nothing}=nothing,
     content_type::Int=2,
-    metadata::Union{Dict, AbstractString, Nothing}=nothing
+    metadata::Union{AbstractDict, AbstractString, Nothing}=nothing
 )
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/items_types/$id"
@@ -241,5 +241,5 @@ function update_entries_from_template(entity_type::Symbol, id::Int)
         throw(ArgumentError("update_entries_from_template: entity_type must be :experiments_templates or :items_types; got :$entity_type"))
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id"
     response = _elabftw_patch(url, Dict{String, Any}("action" => "updateentries"))
-    return JSON.parse(String(response.body))
+    return _json(response)
 end

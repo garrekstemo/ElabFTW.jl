@@ -64,7 +64,7 @@ function measurement_fields(entry::AbstractDict; include::Regex=MEASUREMENT_FIEL
                             exclude::Regex=PERSONAL_FIELD, keys=String[])
     m = get(entry, "metadata", nothing)
     if m isa AbstractString
-        m = isempty(m) ? nothing : JSON.parse(m)
+        m = _metadata_dict(m)
     end
     out = @NamedTuple{name::String, value::Any, unit::Any}[]
     m isa AbstractDict || return out
@@ -148,9 +148,13 @@ their eLabFTW file names, and return what is needed to index them.
   everything that [`is_generated_file`](@ref) does not flag). The others are
   listed in `skipped`.
 - Each file is checked against the server's SHA-256 when the server gives
-  one. A file already in `dest` with the right hash is not downloaded again;
-  one with a different hash raises an error rather than being overwritten.
-  Two uploads with the same name get the upload id as a prefix.
+  one (`verified` says whether it did). A file already in `dest` with the right
+  hash is not downloaded again. Without a server hash the file is downloaded and
+  compared. A file with different content raises a [`ChecksumError`](@ref) and is
+  never overwritten.
+- Uploads are handled in the order of their ids. When several have the same name
+  (ignoring case), the first keeps it and the others get their upload id as a
+  prefix. `/` and `\\` in a name become `_`, so files always land in `dest`.
 - Files are written straight to `dest`; the download cache is not used.
 - With `fields=true` the entry is fetched to read its measurement extra
   fields ([`measurement_fields`](@ref)) and its title, category and linked
@@ -163,7 +167,7 @@ Nothing else from the entry (body, comments, steps, links, uploader names) is
 returned or written.
 
 Returns `(id, title, category, item_titles, files, skipped, fields, form)` where
-each element of `files` is `(path, name, upload_id, filesize, sha256)`.
+each element of `files` is `(path, name, upload_id, filesize, sha256, verified)`.
 
 ```julia
 r = pull_experiment_files(16552, "data/elab/16552")
@@ -194,7 +198,7 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
     form = @NamedTuple{name::String, value::Any, unit::Any}[]
     if fields
         url = "$(_elabftw_config.url)/api/v2/$entity_type/$id"
-        entry = JSON.parse(String(_elabftw_request(url).body))
+        entry = _json(_elabftw_request(url))
         title = get(entry, "title", nothing)
         category = get(entry, "category_title", nothing)
         for l in something(get(entry, "items_links", nothing), Any[])
@@ -210,10 +214,13 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
         uploads = _list_entity_uploads(entity_type, id)
     end
 
-    files = @NamedTuple{path::String, name::String, upload_id::Int, filesize::Union{Int, Nothing}, sha256::String}[]
+    files = @NamedTuple{path::String, name::String, upload_id::Int, filesize::Union{Int, Nothing},
+                        sha256::String, verified::Bool}[]
     skipped = String[]
     seen = Set{String}()
-    for u in uploads
+    # By id, so that which of two same-named files gets the prefix does not
+    # depend on the order the server lists them in.
+    for u in sort(collect(uploads); by=u -> Int(u["id"]))
         get(u, "state", 1) == 1 || continue
         name = String(u["real_name"])
         if !keep(name)
@@ -221,30 +228,30 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
             continue
         end
         upload_id = Int(u["id"])
-        name in seen && (name = "$(upload_id)_$name")
-        push!(seen, name)
-        mkpath(dest)
+        name = _safe_filename(name)
+        # Case is ignored because macOS and Windows file systems ignore it.
+        lowercase(name) in seen && (name = "$(upload_id)_$name")
+        push!(seen, lowercase(name))
         path = joinpath(dest, name)
-        want = get(u, "hash_algorithm", "") == "sha256" ? get(u, "hash", nothing) : nothing
-        if isfile(path)
-            have = bytes2hex(open(SHA.sha256, path))
-            if want !== nothing && have != want
-                error("$path exists with a different SHA-256 than upload $upload_id; not overwritten")
-            end
-        else
+        want = _server_sha256(u)
+        have = isfile(path) ? bytes2hex(open(SHA.sha256, path)) : nothing
+        if isnothing(have) || isnothing(want)
             url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads/$upload_id?format=binary"
             bytes = _elabftw_request(url; accept="application/octet-stream").body
-            have = bytes2hex(SHA.sha256(bytes))
-            if want !== nothing && have != want
-                error("upload $upload_id ($name): downloaded SHA-256 differs from the server's")
-            end
-            tmp = path * ".part"
-            write(tmp, bytes)
-            mv(tmp, path; force=true)
+            got = bytes2hex(SHA.sha256(bytes))
+            isnothing(want) || got == want ||
+                throw(ChecksumError("upload $upload_id ($name): downloaded SHA-256 differs from the server's"))
+            isnothing(have) && _atomic_write(path, bytes)
+            want_local = got
+        else
+            want_local = want
         end
+        isnothing(have) || have == want_local ||
+            throw(ChecksumError("$path exists with different content than upload $upload_id; not overwritten"))
         size = get(u, "filesize", nothing)
         push!(files, (path=path, name=name, upload_id=upload_id,
-                      filesize=size isa Integer ? Int(size) : nothing, sha256=have))
+                      filesize=size isa Integer ? Int(size) : nothing,
+                      sha256=want_local, verified=!isnothing(want)))
     end
     return (id=id, title=title, category=category, item_titles=item_titles,
             files=files, skipped=skipped, fields=found, form=form)

@@ -384,7 +384,8 @@ const MOCK_LIST_HOOKS = Function[]
 
 function route(state::MockState, method::String, rest::Vector{String}, req::HTTP.Request)
     for h in MOCK_ROUTE_HOOKS
-        r = h(state, method, rest, req)
+        # invokelatest: tests add hooks while the server is running
+        r = Base.invokelatest(h, state, method, rest, req)
         isnothing(r) || return r
     end
     n = length(rest)
@@ -495,7 +496,7 @@ function route(state::MockState, method::String, rest::Vector{String}, req::HTTP
             for h in MOCK_LIST_HOOKS
                 entities = h(collection, req, entities)
             end
-            sort!(entities; by=e -> e["id"], rev=true)
+            sort!(entities; by=e -> e["id"], rev=get(params, "sort", "desc") != "asc")
             start_idx = offset + 1
             end_idx = min(offset + limit, length(entities))
             result = start_idx <= length(entities) ? entities[start_idx:end_idx] : Dict{String, Any}[]
@@ -985,6 +986,7 @@ function route_subresource(state::MockState, method::String, entity::Dict, colle
                     "comment" => "",
                     "state" => 1,
                     "_bytes" => payload,
+                    "hash" => bytes2hex(ElabFTW.SHA.sha256(payload)), "hash_algorithm" => "sha256",
                 ))
                 return created_response("/api/v2/$collection/$entity_id/uploads/$upload_id")
             end
@@ -1031,6 +1033,7 @@ function route_subresource(state::MockState, method::String, entity::Dict, colle
                     "comment" => "",
                     "state" => 1,
                     "_bytes" => payload,
+                    "hash" => bytes2hex(ElabFTW.SHA.sha256(payload)), "hash_algorithm" => "sha256",
                 ))
                 return created_response("/api/v2/$collection/$entity_id/uploads/$new_id")
             elseif method == "DELETE"

@@ -11,46 +11,140 @@ function _elab_id_path()
     return joinpath(dirname(abspath(prog)), ".elab_id")
 end
 
-"""Read existing .elab_id file. Returns (id=Int, title=String) or nothing."""
-function _read_elab_id()
-    path = _elab_id_path()
-    (isnothing(path) || !isfile(path)) && return nothing
+# The marker file holds one entry per title, so several scripts (or several
+# titles in one script) can share a folder. The top-level `id` and `title` repeat
+# the last entry written: that is the whole format of versions up to 0.4, which
+# can therefore still read the file, and whose files are still read here.
+function _read_elab_entries(path::String)
+    isfile(path) || return Dict{String, Any}[]
     try
         data = JSON.parsefile(path)
-        return (id=data["id"]::Int, title=get(data, "title", "")::String)
-    catch
-        return nothing
+        rows = haskey(data, "entries") ? data["entries"] : [data]
+        return [Dict{String, Any}("id" => Int(r["id"]), "title" => String(r["title"]),
+                                  "url" => get(r, "url", nothing)) for r in rows]
+    catch e
+        e isa InterruptException && rethrow()
+        # Carrying on would create a duplicate experiment.
+        throw(ParseError("cannot read $path, which links this script to its experiment. " *
+                         "Repair it, or delete it to start a new experiment."))
     end
 end
 
-"""Write .elab_id file next to the running script."""
+"""Experiment ID recorded for `title` on the configured server, or nothing."""
+function _read_elab_id(title::String)
+    path = _elab_id_path()
+    isnothing(path) && return nothing
+    for e in _read_elab_entries(path)
+        # IDs only mean something on the server that issued them.
+        e["title"] == title && e["url"] in (nothing, _elabftw_config.url) && return e["id"]::Int
+    end
+    return nothing
+end
+
+"""Record the experiment ID for `title` in the .elab_id file."""
 function _write_elab_id(id::Int, title::String)
     path = _elab_id_path()
     isnothing(path) && return
-    open(path, "w") do io
-        JSON.print(io, Dict("id" => id, "title" => title), 2)
-    end
+    url = _elabftw_config.url
+    entries = filter(e -> !(e["title"] == title && e["url"] in (nothing, url)), _read_elab_entries(path))
+    push!(entries, Dict{String, Any}("id" => id, "title" => title, "url" => url))
+    _atomic_write(path, JSON.json(Dict("id" => id, "title" => title, "entries" => entries)))
+    return
 end
 
 # =============================================================================
-# Attachment replacement (idempotent uploads)
+# Bringing an existing experiment to the wanted state
 # =============================================================================
 
-"""Replace attachments by filename — delete existing with same name, then upload."""
+# Checked before anything is sent, so a wrong path cannot leave a half-written entry.
+function _check_attachments(filepaths::Vector{String})
+    for f in filepaths
+        isfile(f) || throw(ArgumentError("log_to_elab: attachment not found: $f"))
+    end
+    allunique(basename.(filepaths)) ||
+        throw(ArgumentError("log_to_elab: two attachments have the same file name; " *
+                            "attachments are matched by name, so names must differ"))
+    return nothing
+end
+
+"""
+Replace attachments by filename. A file the entry already holds unchanged is
+left alone. Otherwise the new file is uploaded before the old one is deleted, so
+a failed upload cannot lose the old file.
+"""
 function _replace_attachments(experiment_id::Int, filepaths::Vector{String})
     isempty(filepaths) && return
-    exp = get_experiment(experiment_id)
-    existing = get(exp, "uploads", [])
+    existing = filter(u -> get(u, "state", 1) == 1, _list_entity_uploads("experiments", experiment_id))
     for filepath in filepaths
         fname = basename(filepath)
-        for upload in existing
-            if get(upload, "real_name", "") == fname
-                _delete_entity_upload("experiments", experiment_id, upload["id"])
-                break
-            end
+        olds = filter(u -> get(u, "real_name", "") == fname, existing)
+        hash = bytes2hex(open(SHA.sha256, filepath))
+        same = findfirst(u -> _server_sha256(u) == hash, olds)
+        isnothing(same) ? upload_to_experiment(experiment_id, filepath; comment=fname) :
+                          deleteat!(olds, same)
+        for u in olds
+            _delete_entity_upload("experiments", experiment_id, Int(u["id"]))
         end
-        upload_to_experiment(experiment_id, filepath; comment=fname)
     end
+end
+
+"""SHA-256 the server recorded for an upload, in lowercase, or nothing."""
+function _server_sha256(upload::AbstractDict)
+    hash = get(upload, "hash", nothing)
+    return get(upload, "hash_algorithm", nothing) == "sha256" && hash isa AbstractString &&
+        !isempty(hash) ? lowercase(hash) : nothing
+end
+
+# Only the differences are sent, so a failure part-way never strips the entry of
+# tags it should keep.
+function _sync_tags(experiment_id::Int, tags::Vector{String})
+    current = list_experiment_tags(experiment_id)
+    for t in current
+        t["tag"] in tags || untag_experiment(experiment_id, Int(t["tag_id"]))
+    end
+    have = Set(t["tag"] for t in current)
+    for tag in unique(tags)
+        tag in have || tag_experiment(experiment_id, tag)
+    end
+end
+
+_metadata_dict(::Nothing) = Dict{String, Any}()
+function _metadata_dict(m::AbstractString)
+    isempty(strip(m)) && return Dict{String, Any}()
+    parsed = try
+        JSON.parse(m)
+    catch
+        nothing
+    end
+    parsed isa AbstractDict || throw(ParseError("entry metadata is not a JSON object"))
+    return _metadata_dict(parsed)
+end
+_metadata_dict(m::AbstractDict) = Dict{String, Any}(String(k) => v for (k, v) in m)
+
+# Merge `new` into an entry's `current` metadata the way the server does when it
+# creates an entry from a template: known extra fields keep their definition and
+# take the new value, other fields and other top-level keys are added.
+function _merge_metadata(current, new)
+    merged = _metadata_dict(current)
+    for (k, v) in _metadata_dict(new)
+        if k == "extra_fields" && v isa AbstractDict
+            fields = _metadata_dict(get(merged, k, nothing))
+            for (name, f) in _metadata_dict(v)
+                old = get(fields, name, nothing)
+                if old isa AbstractDict && f isa AbstractDict
+                    f = _metadata_dict(f)
+                    haskey(f, "value") &&
+                        (fields[name] = merge(_metadata_dict(old), Dict{String, Any}("value" => f["value"])))
+                else
+                    fields[name] = f
+                end
+            end
+            merged[k] = fields
+        else
+            merged[k] = v
+        end
+    end
+    return merged
 end
 
 # =============================================================================
@@ -71,17 +165,28 @@ creating experiments from a template. The new experiment copies the template,
 and a non-empty `body` or a `category` replaces the template's. `metadata` is
 merged into the template's: values under `extra_fields` fill the template's
 fields (the template keeps their definitions), and other top-level keys are
-added. `template` is only used on the first run.
+added. Keep passing `template` on later runs: no new copy is made, and it tells
+the function to merge `metadata` again instead of replacing the template's fields.
 
 Returns the experiment ID.
 
 # Idempotency mechanism
 
-The first run creates the experiment and writes a `.elab_id` marker file in
-the directory of the running script (`Base.PROGRAM_FILE`). Re-runs with the
-same `title` find the marker and update that experiment: body and metadata
-are replaced, tags are reset to the ones passed, and attachments with
-matching filenames are replaced.
+The first run creates the experiment and records its ID under `title` in a
+`.elab_id` marker file in the directory of the running script
+(`Base.PROGRAM_FILE`). Re-runs with the same `title` update that experiment:
+
+- `body` and `category` are replaced if given; an empty `body` leaves the
+  existing text alone.
+- `metadata` is replaced if given, or merged when `template` is passed.
+- Tags are reset to the ones passed.
+- Attachments with matching file names are replaced; unchanged files are not
+  uploaded again.
+
+Several titles can share one marker file. The ID is recorded as soon as the
+experiment exists, so a run that fails later is continued by the next one
+instead of starting a duplicate. An unreadable marker file is an error for the
+same reason.
 
 !!! warning
     In the REPL or a notebook `Base.PROGRAM_FILE` is empty, so no `.elab_id`
@@ -108,68 +213,70 @@ function log_to_elab(;
     attachments::Vector{String} = String[],
     tags::Vector{String} = String[],
     category::Union{Int, Nothing} = nothing,
-    metadata::Union{Dict, AbstractString, Nothing} = nothing,
+    metadata::Union{AbstractDict, AbstractString, Nothing} = nothing,
     template::Union{Int, Nothing} = nothing
 )
-    existing = _read_elab_id()
+    _check_enabled()
+    _check_attachments(attachments)
+    id = _read_elab_id(title)
+    created = isnothing(id)
 
-    if !isnothing(existing) && existing.title == title
-        # Update existing experiment — propagate the same fields a fresh
-        # create would. Re-runs must be idempotent: if the caller trims
-        # `tags`, the experiment's tag set must shrink accordingly rather
-        # than accumulate previous runs' labels.
-        id = existing.id
-        update_experiment(id; title=title, body=body, content_type=content_type, metadata=metadata)
-        _replace_attachments(id, attachments)
-        clear_experiment_tags(id)
-        isempty(tags) || tag_experiment(id, tags)
-        exp_url = "$(_elabftw_config.url)/experiments.php?mode=view&id=$id"
-        @info "eLabFTW: updated experiment" id url=exp_url
-    else
-        # Create new experiment
+    if created
         if isnothing(template)
             id = create_experiment(; title=title, body=body, content_type=content_type, category=category, metadata=metadata)
+            _write_elab_id(id, title)
         else
             # When copying a template the server ignores `body` and
             # `category`, and merges only `extra_fields` from `metadata`.
             # Set the rest with a follow-up update.
             id = _create_entity("experiments"; template=template, title=title, metadata=metadata)
-            overrides = Dict{Symbol, Any}()
-            isempty(body) || (overrides[:body] = body; overrides[:content_type] = content_type)
-            isnothing(category) || (overrides[:category] = category)
-            md = metadata isa AbstractString ? JSON.parse(metadata) : metadata
-            extra = isnothing(md) ? nothing : filter(p -> String(p.first) != "extra_fields", md)
-            if !isnothing(extra) && !isempty(extra)
-                current = get_experiment(id)["metadata"]
-                merged = Dict{String, Any}(isnothing(current) ? Dict() : JSON.parse(current))
-                for (k, v) in extra
-                    merged[String(k)] = v
-                end
-                overrides[:metadata] = merged
-            end
-            isempty(overrides) || update_experiment(id; overrides...)
+            _write_elab_id(id, title)
+            others = filter(p -> p.first != "extra_fields", _metadata_dict(metadata))
+            _log_update(id; body=body, content_type=content_type, category=category,
+                        metadata=isempty(others) ? nothing : others, merge_metadata=true)
         end
         for filepath in attachments
             upload_to_experiment(id, filepath; comment=basename(filepath))
         end
-        if !isempty(tags)
-            tag_experiment(id, tags)
-        end
-        _write_elab_id(id, title)
-        exp_url = "$(_elabftw_config.url)/experiments.php?mode=view&id=$id"
-        @info "eLabFTW: created experiment" id url=exp_url
+        isempty(tags) || tag_experiment(id, unique(tags))
+    else
+        # Re-runs must be idempotent: if the caller trims `tags`, the
+        # experiment's tag set must shrink accordingly rather than accumulate
+        # previous runs' labels.
+        _log_update(id; title=title, body=body, content_type=content_type, category=category,
+                    metadata=metadata, merge_metadata=!isnothing(template))
+        _replace_attachments(id, attachments)
+        _sync_tags(id, tags)
     end
 
+    exp_url = "$(_elabftw_config.url)/experiments.php?mode=view&id=$id"
+    @info "eLabFTW: $(created ? "created" : "updated") experiment" id url=exp_url
     return id
 end
 
+# PATCH only the fields that were given.
+function _log_update(id::Int; title=nothing, body::String, content_type::Int, category,
+                     metadata, merge_metadata::Bool)
+    fields = Dict{Symbol, Any}()
+    isnothing(title) || (fields[:title] = title)
+    isempty(body) || (fields[:body] = body; fields[:content_type] = content_type)
+    isnothing(category) || (fields[:category] = category)
+    if !isnothing(metadata)
+        fields[:metadata] = merge_metadata ?
+            _merge_metadata(get(get_experiment(id), "metadata", nothing), metadata) : metadata
+    end
+    isempty(fields) || update_experiment(id; fields...)
+    return nothing
+end
+
 """
-    tags_from_sample(sample::Dict; include=nothing, exclude=["_id", "path", "date"]) -> Vector{String}
+    tags_from_sample(sample::AbstractDict; include=nothing, exclude=["_id", "path", "date"]) -> Vector{String}
 
 Extract tags from sample metadata dictionary.
 
 By default, extracts values from common fields (solute, solvent, material, etc.)
-and excludes internal fields (_id, path, date).
+and excludes internal fields (_id, path, date). Tags come in the alphabetical
+order of their field names, so the same sample always gives the same list.
 
 # Arguments
 - `sample::Dict` — Sample metadata (e.g., from `spec.sample`)
@@ -180,21 +287,22 @@ and excludes internal fields (_id, path, date).
 ```julia
 sample = Dict("solute" => "NH4SCN", "solvent" => "DMF", "concentration" => "1.0M")
 tags = tags_from_sample(sample)
-# => ["NH4SCN", "DMF", "1.0M"]
+# => ["1.0M", "NH4SCN", "DMF"]
 ```
 """
-function tags_from_sample(sample::Dict;
+function tags_from_sample(sample::AbstractDict;
     include::Union{Nothing, Vector{Symbol}} = nothing,
     exclude::Vector{String} = ["_id", "path", "date", "pathlength"]
 )
     tags = String[]
 
-    for (k, v) in sample
-        k in exclude && continue
+    for k in sort!(collect(keys(sample)); by=string)
+        v = sample[k]
+        string(k) in exclude && continue
         if !isnothing(include) && Symbol(k) ∉ include
             continue
         end
-        v isa String || continue
+        v isa AbstractString || continue
         isempty(v) && continue
         push!(tags, v)
     end

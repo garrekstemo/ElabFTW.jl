@@ -18,63 +18,52 @@ end
 
 Download a file attachment from an eLabFTW item and cache locally.
 Returns the local file path.
+
+Files are cached per server, entry and upload, so two attachments with the same
+name never stand in for each other. `filename` only sets the name on disk.
 """
-function download_item_upload(item_id::Int, upload_id::Int; filename::String="")
-    cache_path = _get_cache_path(item_id, upload_id, filename)
-
-    # Return cached file if exists
-    if isfile(cache_path)
-        return cache_path
-    end
-
-    # Download from eLabFTW
-    url = "$(_elabftw_config.url)/api/v2/items/$item_id/uploads/$upload_id?format=binary"
-    response = _elabftw_request(url; accept="application/octet-stream")
-
-    # Ensure directory exists
-    mkpath(dirname(cache_path))
-
-    # Write to cache
-    write(cache_path, response.body)
-    @info "Downloaded and cached" path=cache_path
-
-    return cache_path
-end
+download_item_upload(item_id::Int, upload_id::Int; filename::String="") =
+    _download_upload("items", item_id, upload_id, filename)
 
 """
     download_experiment_upload(experiment_id::Int, upload_id::Int; filename) -> String
 
 Download a file attachment from an eLabFTW experiment and cache locally.
-Returns the local file path.
+Returns the local file path. See [`download_item_upload`](@ref).
 """
-function download_experiment_upload(experiment_id::Int, upload_id::Int; filename::String="")
-    cache_path = _get_cache_path(experiment_id, upload_id, filename)
+download_experiment_upload(experiment_id::Int, upload_id::Int; filename::String="") =
+    _download_upload("experiments", experiment_id, upload_id, filename)
 
-    if isfile(cache_path)
-        return cache_path
-    end
+function _download_upload(entity_type::String, id::Int, upload_id::Int, filename::String)
+    _check_enabled()
+    cache_path = _get_cache_path(entity_type, id, upload_id, filename)
+    isfile(cache_path) && return cache_path
 
-    url = "$(_elabftw_config.url)/api/v2/experiments/$experiment_id/uploads/$upload_id?format=binary"
+    url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads/$upload_id?format=binary"
     response = _elabftw_request(url; accept="application/octet-stream")
-
-    mkpath(dirname(cache_path))
-    write(cache_path, response.body)
+    _atomic_write(cache_path, response.body)
     @info "Downloaded and cached" path=cache_path
-
     return cache_path
 end
+
+# Everything this package caches lives under one subfolder of `cache_dir`, so
+# clearing the cache cannot touch other files when `cache_dir` is a shared or
+# mistyped folder.
+_cache_root() = joinpath(_elabftw_config.cache_dir, "elabftw-uploads")
 
 """
     clear_elabftw_cache()
 
-Clear the local eLabFTW file cache.
+Clear the local eLabFTW file cache. Only the package's own `elabftw-uploads`
+subfolder of `cache_dir` is removed. Files cached by version 0.4 and earlier sit
+next to it in numbered folders; they are no longer used and can be deleted by
+hand.
 """
 function clear_elabftw_cache()
-    cache_dir = _elabftw_config.cache_dir
-    if isdir(cache_dir)
-        rm(cache_dir; recursive=true)
-        mkpath(cache_dir)
-        @info "eLabFTW cache cleared" path=cache_dir
+    root = _cache_root()
+    if isdir(root)
+        rm(root; recursive=true)
+        @info "eLabFTW cache cleared" path=root
     end
 end
 
@@ -85,13 +74,14 @@ Get information about the eLabFTW cache.
 """
 function elabftw_cache_info()
     cache_dir = _elabftw_config.cache_dir
-    if !isdir(cache_dir)
+    root = _cache_root()
+    if !isdir(root)
         return (files=0, size_mb=0.0, path=cache_dir)
     end
 
     files = String[]
     total_size = 0
-    for (root, dirs, filenames) in walkdir(cache_dir)
+    for (root, dirs, filenames) in walkdir(root)
         for f in filenames
             path = joinpath(root, f)
             push!(files, path)
@@ -106,12 +96,11 @@ function elabftw_cache_info()
     )
 end
 
-function _get_cache_path(item_id::Int, upload_id::Int, filename::String)
-    cache_dir = _elabftw_config.cache_dir
-    if isempty(filename)
-        # No server-provided name: the content type is unknown, so use a neutral
-        # extension rather than ".csv" (which falsely implies a CSV file).
-        filename = "upload_$upload_id.bin"
-    end
-    return joinpath(cache_dir, string(item_id), filename)
+function _get_cache_path(entity_type::String, id::Int, upload_id::Int, filename::String)
+    # No server-provided name: the content type is unknown, so use a neutral
+    # extension rather than ".csv" (which falsely implies a CSV file).
+    name = isempty(filename) ? "upload_$upload_id.bin" : _safe_filename(filename)
+    server = replace(something(_elabftw_config.url, ""), r"^https?://"i => "")
+    server = replace(server, r"[^A-Za-z0-9.-]" => "_")
+    return joinpath(_cache_root(), server, entity_type, string(id), string(upload_id), name)
 end

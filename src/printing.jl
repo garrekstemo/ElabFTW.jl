@@ -11,10 +11,13 @@ function _truncate(s::AbstractString, maxchars::Int)
     return length(s) > maxchars ? first(s, maxchars - 3) * "..." : s
 end
 
+# Nullable API fields print as blanks, not as the word "nothing".
+_text(x) = isnothing(x) ? "" : string(x)
+
 _format_tags(::Nothing) = ""
 _format_tags(tags::AbstractString) = join(split(tags, '|'), ", ")
 function _format_tags(tags::AbstractVector)
-    return join([t isa AbstractDict ? string(get(t, "tag", "")) : string(t) for t in tags], ", ")
+    return join([t isa AbstractDict ? _text(get(t, "tag", "")) : string(t) for t in tags], ", ")
 end
 
 """
@@ -42,9 +45,9 @@ function print_experiments(experiments::Vector; io::IO=stdout)
     println(io, repeat("-", 80))
 
     for exp in experiments
-        id = string(get(exp, "id", ""))
-        date = first(string(get(exp, "date", "")), 10)
-        t = _truncate(string(get(exp, "title", "")), 50)
+        id = _text(get(exp, "id", ""))
+        date = first(_text(get(exp, "date", "")), 10)
+        t = _truncate(_text(get(exp, "title", "")), 50)
         tags_str = _format_tags(get(exp, "tags", nothing))
         println(io, rpad(id, 8), rpad(date, 12), rpad(t, 52), tags_str)
     end
@@ -75,9 +78,9 @@ function print_items(items::Vector; io::IO=stdout)
     println(io, repeat("-", 80))
 
     for item in items
-        id = string(get(item, "id", ""))
-        cat = _truncate(string(get(item, "category_title", get(item, "category", ""))), 14)
-        t = _truncate(string(get(item, "title", "")), 42)
+        id = _text(get(item, "id", ""))
+        cat = _truncate(_text(get(item, "category_title", get(item, "category", ""))), 14)
+        t = _truncate(_text(get(item, "title", "")), 42)
         tags_str = _format_tags(get(item, "tags", nothing))
         println(io, rpad(id, 8), rpad(cat, 16), rpad(t, 44), tags_str)
     end
@@ -107,17 +110,17 @@ function print_tags(tags::Vector; io::IO=stdout)
         println(io, rpad("ID", 8), rpad("Tag", 32), "Experiments")
         println(io, repeat("-", 52))
         for t in tags
-            id = string(get(t, "id", ""))
-            tag = string(get(t, "tag", ""))
-            count = string(get(t, "item_count", ""))
+            id = _text(get(t, "id", ""))
+            tag = _text(get(t, "tag", ""))
+            count = _text(get(t, "item_count", ""))
             println(io, rpad(id, 8), rpad(tag, 32), count)
         end
     else
         println(io, rpad("ID", 8), "Tag")
         println(io, repeat("-", 32))
         for t in tags
-            id = string(get(t, "tag_id", ""))
-            tag = string(get(t, "tag", ""))
+            id = _text(get(t, "tag_id", ""))
+            tag = _text(get(t, "tag", ""))
             println(io, rpad(id, 8), tag)
         end
     end

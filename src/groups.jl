@@ -19,13 +19,13 @@ _group_url(kind::String, entity_type::Symbol, id::Int) =
 function _group_list(kind::String, entity_type::Symbol, id::Int)
     _check_enabled()
     response = _elabftw_request(_group_url(kind, entity_type, id))
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _group_get(kind::String, entity_type::Symbol, id::Int, group_id::Int)
     _check_enabled()
     response = _elabftw_request("$(_group_url(kind, entity_type, id))/$group_id")
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _group_create(kind::String, entity_type::Symbol, id::Int, title::AbstractString)
@@ -38,7 +38,7 @@ function _group_rename(kind::String, entity_type::Symbol, id::Int, group_id::Int
     _check_enabled()
     response = _elabftw_patch("$(_group_url(kind, entity_type, id))/$group_id",
         Dict("title" => String(title)))
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _group_delete(kind::String, entity_type::Symbol, id::Int, group_id::Int)
@@ -50,7 +50,7 @@ end
 function _group_reorder(kind::String, entity_type::Symbol, id::Int, ordering::Vector{Int})
     _check_enabled()
     response = _elabftw_patch(_group_url(kind, entity_type, id), Dict("ordering" => ordering))
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 # `grouped` is a vector of `group_id => ids` pairs; `nothing` is the Default group.
@@ -62,7 +62,7 @@ function _group_move(kind::String, entity_type::Symbol, id::Int, grouped)
         Dict{String, Any}("group_id" => gid, key => collect(Int, ids)) for (gid, ids) in grouped
     ])
     response = _elabftw_patch("$(_elabftw_config.url)/api/v2/$etype/$id/$(kind)s", body)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 # =============================================================================

@@ -1,6 +1,8 @@
 # Batch operations
 
-This guide shows how to delete, tag, and rewrite many experiments or items in one call. Batch operations all accept a `query` and/or `tags` filter — at least one must be given — and return the vector of entity IDs that were touched.
+This guide shows how to delete, tag, and rewrite many experiments or items in one call. Batch operations all accept a `query` and/or `tags` filter — at least one must be given, and neither may be blank — and return the vector of entity IDs that were touched.
+
+They search **your own entries** unless told otherwise. Pass `scope=2` to include the whole team's entries, or `scope=3` for everything you can read. Entries are processed in the order of their IDs.
 
 ## Preview Before Deleting
 
@@ -35,7 +37,7 @@ Both functions combine filters with AND — `tags=["test", "2024"]` matches only
 
 ## Adding a Review Tag Across Many Experiments
 
-`tag_experiments` searches the team and adds a tag to every match. No dry-run — the change is small, reversible (`untag_experiment`), and the function prints the count as it runs:
+`tag_experiments` searches your experiments and adds a tag to every match. No dry-run — the change is small, reversible (`untag_experiment`), and the function prints the count as it runs:
 
 ```julia
 # Mark every FTIR experiment tagged 2025 as reviewed
@@ -45,6 +47,9 @@ tag_experiments("reviewed"; tags=["ftir", "2025"])
 
 # Tag everything mentioning NH4SCN for a follow-up sweep
 tag_experiments("follow_up"; query="NH4SCN")
+
+# The same for the whole team's experiments
+tag_experiments("follow_up"; query="NH4SCN", scope=2)
 ```
 
 `tag_items` is the resource-side equivalent:
@@ -60,12 +65,12 @@ See [Tagging Conventions](tagging_conventions.md) for guidance on keeping tag na
 
 ## Appending a Footer to All Drafts
 
-`update_experiments` and `update_items` each accept two mutually-recognized body kwargs:
+`update_experiments` and `update_items` each accept one of two body kwargs:
 
 - `new_body=...` — overwrite the existing body.
 - `append_body=...` — fetch the current body and append the string.
 
-At least one must be supplied. Appending is usually what you want for retroactive notes:
+Exactly one must be supplied. Appended text keeps the entry's body type, so write HTML for entries made in the web editor. Appending is usually what you want for retroactive notes:
 
 ```julia
 update_experiments(
@@ -96,10 +101,10 @@ Batch functions piggyback on the same search backend as [`search_experiments`](@
 tag_experiments("cn_stretch"; tags=["ftir", "reviewed"], query="2050-2200 cm")
 ```
 
-When you want to see what a filter would hit before running the operation, call `search_experiments` with the same arguments first:
+When you want to see what a filter would hit before running the operation, call `search_experiments` with the same arguments and `scope=1` first:
 
 ```julia
-matches = search_experiments(tags=["draft"], query="FTIR")
+matches = search_experiments(tags=["draft"], query="FTIR", scope=1, limit=100)
 println("Would touch $(length(matches)) experiments")
 for e in matches
     println("  $(e["id"]): $(e["title"])")
@@ -110,22 +115,15 @@ Then re-issue the same filter to `update_experiments` or `tag_experiments`.
 
 ## Failure Modes
 
-Batch operations do not retry or roll back. If one of 30 PATCHes errors out — network drop, permission denied on a single entity — the loop raises on that row and the preceding updates stay applied. Re-running the same call is safe for tag-adds (tagging an already-tagged entity is a no-op at the server) and for `new_body` / `append_body` where the replacement is idempotent; for `append_body`, re-running duplicates the appended text.
+Batch operations do not roll back. If one of 30 updates fails — network drop, permission denied on a single entity — the loop stops there, the preceding updates stay applied, and the error log lists the IDs that were done, the one that failed and those not attempted. The failed one may have been applied too if the server or network broke down midway. Re-running the same call is safe for tag-adds (tagging an already-tagged entity is a no-op at the server) and for `new_body` / `append_body` where the replacement is idempotent; for `append_body`, re-running duplicates the appended text.
 
-A tight rerun strategy for append is to tag first, then filter out what you already touched:
+So for appends, note the IDs that were done and continue with the rest:
 
 ```julia
-update_experiments(tags=["draft"]; append_body="\n\n*Reviewed.*")
-tag_experiments("reviewed"; tags=["draft"])
-
-# Skip the ones you already reviewed. eLabFTW's `tags` filter is AND-only,
-# so exclusion has to happen client-side.
-drafts = search_experiments(tags=["draft"])
-pending = [e for e in drafts
-           if !any(t -> t["tag"] == "reviewed", something(e["tags"], []))]
-for e in pending
-    update_experiment(e["id"]; body=e["body"] * "\n\n*Reviewed.*")
-    tag_experiment(e["id"], "reviewed")
+for id in not_attempted          # from the error message, after checking `failed`
+    e = get_experiment(id)
+    update_experiment(id; body=something(e["body"], "") * "\n\n*Reviewed.*",
+                      content_type=e["content_type"])
 end
 ```
 

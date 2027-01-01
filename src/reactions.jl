@@ -166,7 +166,7 @@ function list_reactions(entity_type::Symbol, id::Int;
     url = _reactions_url(etype, id)
     isnothing(history_of) || (url *= "?history_of=$history_of")
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -188,7 +188,7 @@ function get_reaction(entity_type::Symbol, id::Int, reaction_id::Int)
     etype = _check_reaction_entity_type("get_reaction", entity_type)
     url = "$(_reactions_url(etype, id))/$reaction_id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -285,7 +285,7 @@ function update_reaction(entity_type::Symbol, id::Int, reaction_id::Int;
     payload["version"] = Int(version)
     url = "$(_reactions_url(etype, id))/$reaction_id"
     response = _elabftw_patch(url, payload)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -344,7 +344,7 @@ function calculate_reaction(entity_type::Symbol, id::Int; kwargs...)
         (payload["components"] = _check_reaction_components("calculate_reaction", payload["components"]))
     payload["action"] = "calculate"
     response = _elabftw_patch(_reactions_url(etype, id), payload)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -365,8 +365,6 @@ function download_reaction_preview(entity_type::Symbol, id::Int, reaction_id::In
     etype = _check_reaction_entity_type("download_reaction_preview", entity_type)
     url = "$(_reactions_url(etype, id))/$reaction_id?format=binary"
     response = _elabftw_request(url; accept="image/png")
-    dir = dirname(filepath)
-    isempty(dir) || mkpath(dir)
-    write(filepath, response.body)
+    _atomic_write(filepath, response.body)
     return filepath
 end

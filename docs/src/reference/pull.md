@@ -7,7 +7,7 @@ download cache.
 
 ```julia
 r = pull_experiment_files(16552, "data/elab/16552")
-r.files     # (path, name, upload_id, filesize, sha256) of each raw file
+r.files     # (path, name, upload_id, filesize, sha256, verified) of each raw file
 r.skipped   # names of plots, photos, documents and processed exports
 r.fields    # measurement extra fields: (name, value, unit)
 r.form      # request-form rows named in form_keys

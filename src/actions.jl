@@ -57,14 +57,26 @@ function _patch_action(
     isnothing(userid) || (payload["userid"] = userid)
     isnothing(team) || (payload["team"] = team)
     response = _elabftw_patch(url, payload)
-    return JSON.parse(String(response.body))
+    return _json(response)
+end
+
+# Toggle the lock, or with `locked` given, toggle only if the state differs.
+function _lock_entity(entity_type::Symbol, id::Int, locked::Union{Bool, Nothing})
+    if !isnothing(locked)
+        entity = _get_entity(String(entity_type), id)
+        _flag(entity, "locked") == locked && return entity
+    end
+    return _patch_action(entity_type, id, "lock")
 end
 
 """
-    lock_experiment(id::Int) -> Dict
+    lock_experiment(id::Int; locked=nothing) -> Dict
 
 **Toggle** the lock state on an experiment. A locked experiment cannot be
 edited. Calling this on an already-locked experiment unlocks it.
+
+Pass `locked=true` or `locked=false` to ask for a state instead: the entry is
+read first and only changed if needed, so a script can be run again safely.
 
 Returns the updated experiment record.
 
@@ -72,16 +84,19 @@ Returns the updated experiment record.
 ```julia
 lock_experiment(42)    # locks
 lock_experiment(42)    # unlocks
+lock_experiment(42; locked=true)    # locked afterwards, however often it runs
 ```
 """
-lock_experiment(id::Int) = _patch_action(:experiments, id, "lock")
+lock_experiment(id::Int; locked::Union{Bool, Nothing}=nothing) =
+    _lock_entity(:experiments, id, locked)
 
 """
-    lock_item(id::Int) -> Dict
+    lock_item(id::Int; locked=nothing) -> Dict
 
 **Toggle** the lock state on an item (resource). See [`lock_experiment`](@ref).
 """
-lock_item(id::Int) = _patch_action(:items, id, "lock")
+lock_item(id::Int; locked::Union{Bool, Nothing}=nothing) =
+    _lock_entity(:items, id, locked)
 
 """
     pin_experiment(id::Int) -> Dict
@@ -169,7 +184,7 @@ Cryptographically sign an experiment with the user's signing key.
 
 Requires the eLabFTW instance to be configured with signing keys. If keys
 are not configured, the server returns HTTP 500 (this surfaces as a
-[`ServerError`](@ref) after retry exhaustion).
+[`ServerError`](@ref)).
 
 # Example
 ```julia
@@ -179,8 +194,7 @@ sign_experiment(42; passphrase="secret", meaning=:approval)
 # Throws
 - `ArgumentError` — `meaning` is not in `SIGN_MEANING` (bad `Int` or unknown `Symbol`).
 - `ServerError` — signing keys not configured or passphrase wrong. The server
-  returns HTTP 500 rather than 4xx for these; after retry exhaustion this
-  surfaces as [`ServerError`](@ref).
+  returns HTTP 500 rather than 4xx for these.
 """
 function sign_experiment(id::Int;
     passphrase::AbstractString,

@@ -10,6 +10,9 @@ Global configuration state for the eLabFTW connection.
 - `api_key::Union{String, Nothing}` — API key for authentication
 - `enabled::Bool` — whether the integration is active
 - `cache_dir::String` — local directory for caching downloaded files
+- `readonly::Bool` — whether every request that could change eLabFTW is refused
+
+The API key is hidden when the configuration is printed.
 
 Typically not constructed directly. Use [`configure_elabftw`](@ref) to set up the connection.
 """
@@ -20,12 +23,44 @@ mutable struct ElabFTWConfig
     cache_dir::String
     max_retries::Int
     retry_base_delay::Float64
+    readonly::Bool
+    connect_timeout::Float64
+    timeout::Float64
 end
 
-const _elabftw_config = ElabFTWConfig(nothing, nothing, false, "", 3, 0.5)
+const _elabftw_config = ElabFTWConfig(nothing, nothing, false, "", 3, 0.5, false, 30.0, 300.0)
+
+Base.show(io::IO, c::ElabFTWConfig) =
+    print(io, "ElabFTWConfig(url=", repr(c.url), ", api_key=",
+          isnothing(c.api_key) ? "nothing" : "***", ", enabled=", c.enabled,
+          ", readonly=", c.readonly, ", cache_dir=", repr(c.cache_dir), ")")
+
+_default_cache_dir() = joinpath(homedir(), ".cache", "elabftw")
+
+# ELABFTW_READONLY: any value other than an explicit "no" turns read-only mode
+# on, so a typo errs on the safe side.
+function _env_readonly()
+    v = lowercase(strip(get(ENV, "ELABFTW_READONLY", "")))
+    return !(v in ("", "0", "false", "no", "off"))
+end
+
+# The API key travels in a header, so plain http is only accepted for this
+# machine unless the caller says otherwise.
+function _check_url(url::AbstractString, allow_http::Bool)
+    u = String(rstrip(strip(url), '/'))
+    m = match(r"^(https?)://(\[[^\]]*\]|[^/:?#]+)"i, u)
+    isnothing(m) && throw(ArgumentError("configure_elabftw: url must start with https://; got $(repr(u))"))
+    host = lowercase(m.captures[2])
+    isloopback = host == "localhost" || host == "[::1]" || occursin(r"^127(\.\d{1,3}){3}$", host)
+    lowercase(m.captures[1]) == "https" || isloopback || allow_http || throw(ArgumentError(
+        "configure_elabftw: $u would send the API key unencrypted. Use https://, or pass " *
+        "allow_http=true if you trust the network."))
+    return u
+end
 
 """
-    configure_elabftw(; url, api_key, cache_dir, max_retries, retry_base_delay)
+    configure_elabftw(; url, api_key, cache_dir, max_retries, retry_base_delay,
+                      readonly, connect_timeout, timeout, allow_http)
 
 Configure eLabFTW connection.
 
@@ -33,8 +68,20 @@ Configure eLabFTW connection.
 - `url::String` — eLabFTW instance URL (e.g., "https://lab.elabftw.net")
 - `api_key::String` — API key (get from User Panel → API Keys in eLabFTW)
 - `cache_dir::String` — Local cache directory (default: "~/.cache/elabftw")
-- `max_retries::Int` — Retries for transient (5xx/429) HTTP failures (default: 3)
+- `max_retries::Int` — Retries for transient HTTP failures: 429 for every
+  request, 5xx for reads only (default: 3)
 - `retry_base_delay::Real` — Base delay in seconds for exponential backoff (default: 0.5)
+- `readonly::Bool` — Refuse every request that is not a `GET` with a
+  [`ReadOnlyError`](@ref), before it is sent. The default comes from the
+  `ELABFTW_READONLY` environment variable (off when unset). Use it for scripts
+  that only analyze data. [`calculate_reaction`](@ref) is refused too, because
+  the API serves it as a `PATCH`.
+- `connect_timeout::Real` — Seconds to wait for a connection (default: 30)
+- `timeout::Real` — Seconds without an answer before a request fails with a
+  [`NetworkError`](@ref) (default: 300). With HTTP.jl 1.x this limits the whole
+  request, so raise it for very large files.
+- `allow_http::Bool` — Accept an `http://` URL of another machine, which sends
+  the API key unencrypted (default: `false`)
 
 # Example
 ```julia
@@ -45,23 +92,36 @@ configure_elabftw(
 ```
 """
 function configure_elabftw(;
-    url::String,
-    api_key::String,
-    cache_dir::String = joinpath(homedir(), ".cache", "elabftw"),
+    url::AbstractString,
+    api_key::AbstractString,
+    cache_dir::AbstractString = _default_cache_dir(),
     max_retries::Int = 3,
     retry_base_delay::Real = 0.5,
+    readonly::Bool = _env_readonly(),
+    connect_timeout::Real = 30,
+    timeout::Real = 300,
+    allow_http::Bool = false,
 )
-    _elabftw_config.url = rstrip(url, '/')
-    _elabftw_config.api_key = api_key
+    checked_url = _check_url(url, allow_http)
+    key = String(strip(api_key))
+    isempty(key) && throw(ArgumentError("configure_elabftw: api_key is empty"))
+    (connect_timeout > 0 && timeout > 0) ||
+        throw(ArgumentError("configure_elabftw: connect_timeout and timeout must be positive"))
+
+    _elabftw_config.url = checked_url
+    _elabftw_config.api_key = key
     _elabftw_config.cache_dir = cache_dir
     _elabftw_config.max_retries = max_retries
     _elabftw_config.retry_base_delay = Float64(retry_base_delay)
+    _elabftw_config.readonly = readonly
+    _elabftw_config.connect_timeout = Float64(connect_timeout)
+    _elabftw_config.timeout = Float64(timeout)
     _elabftw_config.enabled = true
 
     # Create cache directory
     mkpath(cache_dir)
 
-    @info "eLabFTW configured" url=url cache_dir=cache_dir
+    @info "eLabFTW configured" url=checked_url cache_dir=cache_dir readonly=readonly
 end
 
 """
@@ -109,7 +169,7 @@ function test_connection()
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/users/me"
     response = _elabftw_request(url)
-    user = JSON.parse(String(response.body))
+    user = _json(response)
     fullname = get(user, "fullname", "Unknown")
     email = get(user, "email", "")
     println("Connected to eLabFTW as $fullname ($email)")

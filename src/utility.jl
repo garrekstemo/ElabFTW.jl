@@ -15,7 +15,7 @@ function instance_info()
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/info"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 const _EXTRA_FIELDS_KEYS_TYPES = ("experiments", "items", "experiments_templates", "items_types")
@@ -57,7 +57,7 @@ function search_extra_fields_keys(; q::AbstractString="", limit::Integer=0,
         url *= "&type=$t"
     end
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -72,7 +72,7 @@ function list_favorite_tags()
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/favtags"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -125,14 +125,14 @@ function import_file(filepath::String;
 )
     _check_enabled()
     isfile(filepath) || throw(ArgumentError("File not found: $filepath"))
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/import"
     headers = _auth_headers()
     # Route through _run_with_retry so import_file gets the same typed errors,
-    # transient-failure backoff, and redirect=false handling as every other
+    # read-only check, and redirect=false handling as every other
     # call (the "every failure is an ElabFTWError" contract). The file IO is
     # opened inside the closure so each retry attempt reads from the start.
-    response = _run_with_retry(url) do
+    response = _run_with_retry("POST", url) do
         io = open(filepath)
         try
             form_data = Dict{String, Any}(
@@ -140,7 +140,7 @@ function import_file(filepath::String;
                 "entity_type" => etype,
             )
             isnothing(category) || (form_data["category"] = string(category))
-            HTTP.post(url, headers, HTTP.Form(form_data); _HTTP_OPTS...)
+            HTTP.post(url, headers, HTTP.Form(form_data); _http_opts()...)
         finally
             close(io)
         end
@@ -175,7 +175,7 @@ function create_export(entity_type::Symbol, id::Int; format::String="eln")
     _check_enabled()
     format in _EXPORT_FORMATS ||
         throw(ArgumentError("create_export: format must be one of $(join(_EXPORT_FORMATS, ", ")); got \"$format\""))
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$id?format=$format"
     response = _elabftw_request(url; accept="application/octet-stream")
     # Return the raw binary content — caller should write to file
@@ -200,7 +200,7 @@ download_export(:experiments, 42, "experiment_42.eln")
 """
 function download_export(entity_type::Symbol, id::Int, filepath::String; format::String="eln")
     data = create_export(entity_type, id; format=format)
-    write(filepath, data)
+    _atomic_write(filepath, data)
     @info "Exported" entity_type id filepath
     return filepath
 end

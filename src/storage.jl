@@ -34,7 +34,7 @@ function list_storage_units(; hierarchy::Bool=false)
     query = hierarchy ? "?hierarchy=true" : ""
     url = "$(_elabftw_config.url)/api/v2/storage_units$query"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -48,7 +48,7 @@ function get_storage_unit(id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/storage_units/$id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -71,7 +71,7 @@ function download_storage_unit_hazards(id::Int, filepath::String)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/storage_units/$id?format=pdf"
     response = _elabftw_request(url; accept="application/pdf")
-    write(filepath, response.body)
+    _atomic_write(filepath, response.body)
     return filepath
 end
 
@@ -195,10 +195,10 @@ end
 """
 function list_containers(entity_type::Symbol, entity_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/containers"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -213,10 +213,10 @@ Retrieve a single container entry by row ID.
 """
 function get_container(entity_type::Symbol, entity_id::Int, container_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/containers/$container_id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -259,7 +259,7 @@ function create_container(
     qty_unit::String=""
 )
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/containers/$storage_id"
     payload = Dict{String, Any}(
         "storage_id" => storage_id,
@@ -296,7 +296,7 @@ function update_container(
     storage_id::Union{Int, Nothing}=nothing,
 )
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/containers/$container_id"
     payload = Dict{String, Any}()
     !isnothing(qty_stored) && (payload["qty_stored"] = qty_stored)
@@ -318,7 +318,7 @@ enabled, the server rejects this with a `ClientError` (400); use
 """
 function delete_container(entity_type::Symbol, entity_id::Int, container_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/containers/$container_id"
     _elabftw_delete(url)
     return nothing
@@ -358,11 +358,11 @@ function destroy_container(
     deletion_comment::Union{String, Nothing}=nothing,
 )
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/containers/$container_id"
     payload = Dict{String, Any}("action" => "destroy")
     isnothing(deletion_reason) || (payload["deletion_reason"] = deletion_reason)
     isnothing(deletion_comment) || (payload["deletion_comment"] = deletion_comment)
     response = _elabftw_patch(url, payload)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end

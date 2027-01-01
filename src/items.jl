@@ -16,7 +16,7 @@ Items represent lab resources: samples, instruments, reagents, etc.
 - `body::String` — Item body/description. Sent with `content_type` (default Markdown).
 - `content_type::Int` — Body type: `2` = Markdown (default), `1` = HTML
 - `category::Union{Int, Nothing}` — Items type (category) ID
-- `metadata::Union{Dict, AbstractString, Nothing}` — Extra metadata (Dict is JSON-encoded; a String is sent as-is)
+- `metadata::Union{AbstractDict, AbstractString, Nothing}` — Extra metadata (Dict is JSON-encoded; a String is sent as-is)
 
 # Example
 ```julia
@@ -28,7 +28,7 @@ function create_item(;
     body::String = "",
     content_type::Int = 2,
     category::Union{Int, Nothing} = nothing,
-    metadata::Union{Dict, AbstractString, Nothing} = nothing
+    metadata::Union{AbstractDict, AbstractString, Nothing} = nothing
 )
     return _create_entity("items"; title=title, body=body,
                           content_type=content_type, category=category, metadata=metadata)
@@ -68,7 +68,7 @@ update_item(42; is_bookable=1, book_max_minutes=120, book_cancel_minutes=30)
 function update_item(id::Int;
     title::Union{String, Nothing} = nothing,
     body::Union{String, Nothing} = nothing,
-    metadata::Union{Dict, AbstractString, Nothing} = nothing,
+    metadata::Union{AbstractDict, AbstractString, Nothing} = nothing,
     kwargs...
 )
     return _update_entity("items", id;
@@ -362,11 +362,12 @@ List all steps for an item.
 list_item_steps(id::Int) = _list_entity_steps("items", id)
 
 """
-    finish_item_step(id::Int, step_id::Int)
+    finish_item_step(id::Int, step_id::Int; finished=nothing)
 
 Toggle an item step's finished state. See [`finish_step`](@ref).
 """
-finish_item_step(id::Int, step_id::Int) = _finish_entity_step("items", id, step_id)
+finish_item_step(id::Int, step_id::Int; finished::Union{Bool, Nothing}=nothing) =
+    _finish_entity_step("items", id, step_id; finished=finished)
 
 """
     delete_item_step(id::Int, step_id::Int)
