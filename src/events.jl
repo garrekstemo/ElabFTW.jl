@@ -49,7 +49,7 @@ function list_events(; limit::Int=20, offset::Int=0,
     isnothing(start) || (url *= "&start=" * HTTP.escapeuri(_elab_date(start)))
     isnothing(end_) || (url *= "&end=" * HTTP.escapeuri(_elab_date(end_)))
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -69,7 +69,7 @@ function list_item_events(item_id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/events/$item_id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -133,7 +133,7 @@ function get_event(id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/event/$id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -225,7 +225,7 @@ function list_event_recurrences(id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/event/$id/recurrences"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -274,7 +274,7 @@ function update_event_recurrences(id::Int;
     url = "$(_elabftw_config.url)/api/v2/event/$id/recurrences"
     future && (url *= "?future=true")
     response = _elabftw_patch(url, payload)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """

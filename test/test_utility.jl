@@ -66,7 +66,7 @@
         clear_elabftw_cache()
         info = elabftw_cache_info()
         @test info.files == 0
-        # Cleared directory was recreated
+        # Only the package's own subfolder is removed
         @test isdir(ElabFTW._elabftw_config.cache_dir)
 
         rm(tmpfile; force=true)

@@ -19,7 +19,7 @@ function _create_entity(entity_type::String;
     body::Union{String, Nothing} = nothing,
     content_type::Int = 2,
     category::Union{Int, Nothing} = nothing,
-    metadata::Union{Dict, AbstractString, Nothing} = nothing,
+    metadata::Union{AbstractDict, AbstractString, Nothing} = nothing,
     template::Union{Int, Nothing} = nothing
 )
     _check_enabled()
@@ -56,7 +56,7 @@ function _get_entity(entity_type::String, id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -64,7 +64,7 @@ end
 
 Update an existing entity. `title`, `body`, and `metadata` have special
 handling (a non-nothing `body` sets `content_type`, default `2` = Markdown;
-pass `content_type=1` for HTML); every other kwarg is forwarded verbatim into
+pass `content_type=1` for HTML, `nothing` to leave the type alone); every other kwarg is forwarded verbatim into
 the PATCH body. This reaches fields like `rating`, `status`, `date`, `canread`,
 `canwrite`, `custom_id` on experiments and `is_bookable`, `canbook_base`,
 `book_max_minutes`, `is_procurable` on items without enumerating them all.
@@ -72,8 +72,8 @@ the PATCH body. This reaches fields like `rating`, `status`, `date`, `canread`,
 function _update_entity(entity_type::String, id::Int;
     title::Union{String, Nothing} = nothing,
     body::Union{String, Nothing} = nothing,
-    content_type::Int = 2,
-    metadata::Union{Dict, AbstractString, Nothing} = nothing,
+    content_type::Union{Int, Nothing} = 2,
+    metadata::Union{AbstractDict, AbstractString, Nothing} = nothing,
     kwargs...
 )
     _check_enabled()
@@ -85,7 +85,7 @@ function _update_entity(entity_type::String, id::Int;
     end
     if !isnothing(body)
         payload["body"] = body
-        payload["content_type"] = content_type
+        isnothing(content_type) || (payload["content_type"] = content_type)
     end
     if !isnothing(metadata)
         payload["metadata"] = _encode_metadata(metadata)
@@ -237,7 +237,7 @@ function _list_entities(entity_type::String;
 
     url = "$(_elabftw_config.url)/api/v2/$entity_type?" * join(params, "&")
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 _csv_ints(v::Int) = string(v)
@@ -264,22 +264,40 @@ function _duplicate_entity(entity_type::String, id::Int;
 end
 
 """
-    _find_all_entities(entity_type; query, tags) -> Vector{Dict}
+    _collect_pages(fetch_page) -> Vector
 
-Paginate through all matching entities. Used by batch operations.
+Call `fetch_page(offset)` until it returns a page with nothing new, and return
+every row once. The offset advances by the number of rows received, not the
+number asked for, so a server that caps the page size does not end the listing
+early.
 """
-function _find_all_entities(entity_type::String;
-    query::Union{String, Nothing} = nothing,
-    tags::Vector{String} = String[]
-)
-    all_matches = Dict[]
+function _collect_pages(fetch_page)
+    rows = Any[]
+    seen = Set{Int}()
     offset = 0
     while true
-        batch = _list_entities(entity_type; query=query, tags=tags, limit=100, offset=offset)
-        isempty(batch) && break
-        append!(all_matches, batch)
-        offset += 100
-        length(batch) < 100 && break
+        page = fetch_page(offset)
+        fresh = [r for r in page if !(Int(r["id"]) in seen)]
+        isempty(fresh) && return rows
+        for r in fresh
+            Int(r["id"]) in seen && continue
+            push!(seen, Int(r["id"]))
+            push!(rows, r)
+        end
+        offset += length(page)
     end
-    return all_matches
 end
+
+"""
+    _find_all_entities(entity_type; query, tags, scope) -> Vector
+
+All matching entities, each once, by ascending ID. Used by batch operations.
+Paging by ID keeps the pages consistent: many entries share a date, and with the
+default date order the server may return ties in a different order per page.
+"""
+_find_all_entities(entity_type::String;
+    query::Union{String, Nothing} = nothing,
+    tags::Vector{String} = String[],
+    scope::Union{Int, Nothing} = nothing,
+) = _collect_pages(offset -> _list_entities(entity_type; query=query, tags=tags,
+        scope=scope, order=:id, sort=:asc, limit=100, offset=offset))

@@ -113,9 +113,13 @@ log_to_elab(
 
 `log_to_elab` writes a `.elab_id` file next to the running script (from `Base.PROGRAM_FILE`). If you re-run the script with the same `title`, it updates the existing experiment instead of creating a duplicate. See [Idempotent Logging](@ref) for a deeper walkthrough.
 
+## Reading without the risk of writing
+
+Pass `readonly=true` to [`configure_elabftw`](@ref), or set `ELABFTW_READONLY=1`, in scripts that only read. Every write then throws a [`ReadOnlyError`](@ref) before anything is sent.
+
 ## Caching
 
-Downloaded files are cached locally in `~/.cache/elabftw/`. The cache is checked before making API requests. Use [`clear_elabftw_cache`](@ref) to clear it and [`elabftw_cache_info`](@ref) to check usage.
+Downloaded files are cached locally in `~/.cache/elabftw/elabftw-uploads/`. The cache is checked before making API requests. Use [`clear_elabftw_cache`](@ref) to clear it and [`elabftw_cache_info`](@ref) to check usage.
 
 ## Error handling and retries
 
@@ -135,7 +139,7 @@ catch e
 end
 ```
 
-Transient failures (HTTP `5xx` and `429`) are **retried automatically** with exponential backoff. The `Retry-After` header is honored when present. Tune behavior via [`configure_elabftw`](@ref):
+Rate limiting (`429`) is **retried automatically** with exponential backoff, and so are server errors (`5xx`) when reading. Writes are not repeated after a `5xx`, because the server may already have applied them. The `Retry-After` header is honored up to 60 seconds. Tune behavior via [`configure_elabftw`](@ref):
 
 ```julia
 configure_elabftw(

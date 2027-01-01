@@ -11,7 +11,7 @@ Create a new experiment in eLabFTW. Returns the experiment ID.
 - `body::String` — Experiment body. Sent with `content_type` (default Markdown).
 - `content_type::Int` — Body type: `2` = Markdown (default), `1` = HTML
 - `category::Union{Int, Nothing}` — Experiment category ID
-- `metadata::Union{Dict, AbstractString, Nothing}` — Extra metadata (Dict is JSON-encoded; a String is sent as-is)
+- `metadata::Union{AbstractDict, AbstractString, Nothing}` — Extra metadata (Dict is JSON-encoded; a String is sent as-is)
 
 # Example
 ```julia
@@ -24,7 +24,7 @@ function create_experiment(;
     body::String = "",
     content_type::Int = 2,
     category::Union{Int, Nothing} = nothing,
-    metadata::Union{Dict, AbstractString, Nothing} = nothing
+    metadata::Union{AbstractDict, AbstractString, Nothing} = nothing
 )
     return _create_entity("experiments"; title=title, body=body,
                           content_type=content_type, category=category, metadata=metadata)
@@ -86,7 +86,7 @@ update_experiment(42; custom_id="FTIR-042", canread_base=30)
 function update_experiment(id::Int;
     title::Union{String, Nothing} = nothing,
     body::Union{String, Nothing} = nothing,
-    metadata::Union{Dict, AbstractString, Nothing} = nothing,
+    metadata::Union{AbstractDict, AbstractString, Nothing} = nothing,
     kwargs...
 )
     return _update_entity("experiments", id;
@@ -254,7 +254,9 @@ List experiments from eLabFTW with pagination, sorting, and filtering.
 - `owner` — User ID, or `Vector{Int}` for multiple
 - `state::Int` — 1 Normal, 2 Archived, 3 Deleted (default shows Normal only)
 - `status::Int` — Status ID
-- `scope::Int` — 1 self, 2 team, 3 everything
+- `scope::Int` — 1 self, 2 team, 3 everything. Omitted, the server uses the
+  preference of the API key's user, so set it when the result must not depend
+  on that setting
 - `related::Int` + `related_origin::Symbol` — restrict to items linked to this entity
   (`related_origin` is `:experiments` or `:items`)
 - `full::Int` — `1` returns all columns of each entry; `0` or omitted returns default columns
@@ -285,9 +287,9 @@ eLabFTW 6.1.0 adds (each is sent only when set):
 # Most recent 10 experiments
 list_experiments(limit=10)
 
-# Paginate
-page1 = list_experiments(limit=20, offset=0)
-page2 = list_experiments(limit=20, offset=20)
+# Paginate. Order by ID: many entries share a date, and ties can move between pages
+page1 = list_experiments(limit=20, offset=0, order=:id)
+page2 = list_experiments(limit=20, offset=20, order=:id)
 
 # Archived experiments
 list_experiments(state=2)
@@ -519,17 +521,22 @@ end
 list_steps(id::Int) = _list_entity_steps("experiments", id)
 
 """
-    finish_step(id, step_id)
+    finish_step(id, step_id; finished=nothing)
 
 Toggle a step's finished state: an unfinished step is marked finished
 (clearing any deadline), and calling it again on a finished step reopens it.
 
+Pass `finished=true` or `finished=false` to ask for a state instead. The step is
+read first and only changed if needed, so a script can be run again safely.
+
 # Example
 ```julia
-finish_step(42, 1)
+finish_step(42, 1)                  # toggles
+finish_step(42, 1; finished=true)   # finished afterwards, however often it runs
 ```
 """
-finish_step(id::Int, step_id::Int) = _finish_entity_step("experiments", id, step_id)
+finish_step(id::Int, step_id::Int; finished::Union{Bool, Nothing}=nothing) =
+    _finish_entity_step("experiments", id, step_id; finished=finished)
 
 """
     delete_step(id::Int, step_id::Int)

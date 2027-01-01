@@ -32,6 +32,8 @@ ServerError
 ClientError
 NetworkError
 ParseError
+ReadOnlyError
+ChecksumError
 ```
 
 ## When each error fires
@@ -43,15 +45,17 @@ ParseError
 | API key valid but action not permitted | `PermissionError` |
 | Entity doesn't exist or isn't visible | `NotFoundError` |
 | Rate limit exceeded (after retries exhausted) | `RateLimitError` (carries `retry_after`) |
-| Server 5xx (after retries exhausted) | `ServerError` |
-| Other 4xx (e.g. 422 validation error, 400 bad body) | `ClientError` |
-| Network / DNS / TLS / socket failure | `NetworkError` |
-| Malformed response body, unparseable `Location` | `ParseError` |
+| Server 5xx (after retries, for reads) | `ServerError` |
+| Other 4xx (e.g. 422 validation error, 400 bad body), or a redirect | `ClientError` |
+| Network / DNS / TLS / socket failure, or a timeout | `NetworkError` |
+| Malformed response body, unparseable `Location`, unreadable `.elab_id` file | `ParseError` |
+| A write while read-only mode is on | `ReadOnlyError` |
+| A pulled file differs from the server's copy | `ChecksumError` |
 | Bad argument (bad enum, missing required kwarg, wrong Symbol) | `ArgumentError` *(stdlib)* |
 
 Notable non-obvious cases:
 
-- **`sign_experiment` / `sign_item`** with missing or misconfigured signing keys — the server returns HTTP **500**, not 422. Surfaces as `ServerError` after retry exhaustion.
+- **`sign_experiment` / `sign_item`** with missing or misconfigured signing keys — the server returns HTTP **500**, not 422. Surfaces as `ServerError`.
 - **`notif_step` / `notif_item_step`** on a step with no `deadline` — server returns HTTP **500**. Use [`update_step`](@ref) to set a deadline first.
 - **`delete_storage_unit`** on a unit with children or containers — `ClientError` (status 422). Empty children/containers first.
 - **`create_container`** internally fetches the listing after POST to find the new row ID (the server's `Location` header is unusable for this endpoint). If the listing has no matching row, raises `ParseError`.
@@ -64,15 +68,28 @@ See per-function `# Throws` sections for argument-validation specifics.
 
 ## Retry behavior
 
-Requests that return HTTP 5xx or 429 are retried automatically with
-exponential backoff. Tune via `configure_elabftw`:
+What is retried depends on the request:
+
+| Response | `GET` | `POST`, `PATCH`, `DELETE` |
+|---|---|---|
+| 429 | retried | retried |
+| 5xx | retried | not retried |
+| Network failure or timeout | not retried | not retried |
+
+After a 5xx the server may already have applied a write. Repeating it could
+create a second entry, attach a file twice, or flip a toggle (lock, finish step)
+back, so the error is passed on and you decide. A 429 means the request was
+turned away, so any request can be repeated.
+
+Retries use exponential backoff. Tune via `configure_elabftw`:
 
 - `max_retries` (default `3`) — maximum retry attempts after the first try.
 - `retry_base_delay` (default `0.5` seconds) — base delay; each retry waits
   `base * 2^(attempt-1)` seconds.
 
 For 429 responses with a `Retry-After` header, the server's hint is used
-instead of the exponential schedule. When all retries are exhausted, the
+instead of the exponential schedule. If it asks for more than 60 seconds, the
+`RateLimitError` is thrown at once instead of waiting. When all retries are exhausted, the
 final error is thrown as a typed `ServerError` or `RateLimitError` — the
 latter carries the parsed `retry_after` value.
 
@@ -83,9 +100,9 @@ latter carries the parsed `retry_after` value.
 ## Low-level HTTP escape hatch
 
 When you need something the typed helpers don't expose — response headers,
-unusual verbs, pagination metadata — drop down one layer with
-`elabftw_http`. It applies the same authentication, retry, and typed-error
-handling as the higher-level functions, but returns the raw
+pagination metadata — drop down one layer with
+`elabftw_http`. It applies the same authentication, retries, read-only mode and
+typed errors as the higher-level functions, but returns the raw
 `HTTP.Response`.
 
 ```@docs

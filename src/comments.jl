@@ -18,7 +18,7 @@ comment_id = create_comment(:experiments, 42, "Looks good, approved for publicat
 """
 function create_comment(entity_type::Symbol, id::Int, body::String)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$id/comments"
     response = _elabftw_post(url, Dict("comment" => body))
     return _parse_id_from_response(response)
@@ -36,10 +36,10 @@ comments = list_comments(:experiments, 42)
 """
 function list_comments(entity_type::Symbol, id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$id/comments"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -49,10 +49,10 @@ Get a single comment by ID.
 """
 function get_comment(entity_type::Symbol, id::Int, comment_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$id/comments/$comment_id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -62,7 +62,7 @@ Update an existing comment.
 """
 function update_comment(entity_type::Symbol, id::Int, comment_id::Int, body::String)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$id/comments/$comment_id"
     _elabftw_patch(url, Dict("comment" => body))
     return nothing
@@ -75,7 +75,7 @@ Delete a comment.
 """
 function delete_comment(entity_type::Symbol, id::Int, comment_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$id/comments/$comment_id"
     _elabftw_delete(url)
     return nothing

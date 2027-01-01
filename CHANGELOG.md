@@ -6,6 +6,69 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to
 [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+A pass over the whole package for bugs, unintended writes and results that
+depend on server order or user preferences. The next release needs a minor
+version bump because of the changes listed first.
+
+### Changed (may need action)
+
+- Batch functions (`delete_experiments`, `tag_items`, ...) search your own
+  entries by default. They used to follow the scope set in your eLabFTW
+  preferences, so the same call could reach a whole team for one user and not
+  for another. Pass `scope=2` for the team or `scope=3` for everything.
+- `import_compound` returns the ID of a compound that is already there without
+  changing it. It used to overwrite it with PubChem data. Pass
+  `overwrite_existing=true` for the old behavior.
+- `POST`, `PATCH` and `DELETE` are no longer repeated after a 5xx, because the
+  server may already have applied them.
+- `configure_elabftw` rejects `http://` URLs of other machines unless
+  `allow_http=true`, and rejects an empty API key.
+- `update_experiments` and `update_items` reject `new_body` together with
+  `append_body`; `append_body` used to be ignored without a word.
+- A download that does not match its checksum raises `ChecksumError` (was a
+  plain `ErrorException`). Each file returned by `pull_*_files` has a new last
+  field, `verified`.
+
+### Added
+
+- Read-only mode: `configure_elabftw(readonly=true)` or `ELABFTW_READONLY=1`
+  makes every write throw `ReadOnlyError` before it is sent.
+- `lock_experiment` and `lock_item` take `locked=true/false`, and `finish_step`
+  and `finish_item_step` take `finished=true/false`, to ask for a state instead
+  of a toggle.
+- `connect_timeout` and `timeout` settings. A stalled connection used to hang
+  forever.
+
+### Fixed
+
+- A batch call with a blank `query` or tag (`delete_experiments(query="",
+  dry_run=false)`) passed the filter check and matched every entry.
+- `download_*_upload` could return the wrong file: the cache told files apart
+  only by entry number and file name, so an experiment and an item with the same
+  number, or two uploads with the same name, shared one cached file. An
+  interrupted download also stayed in the cache as if complete.
+- `clear_elabftw_cache` deleted everything in `cache_dir`, including files it
+  had not put there.
+- `append_body` marked HTML entries as Markdown.
+- Batch functions could skip or repeat entries when a search spanned pages.
+- `create_compound` could miss an existing compound among more than 100 partial
+  matches, and then overwrite it.
+- `log_to_elab`: an unreadable `.elab_id` led to a duplicate experiment; two
+  scripts in one folder overwrote each other's marker; a failure after creation
+  led to a duplicate on the next run; old attachments were deleted before the
+  new ones were uploaded; re-runs erased the body when none was passed and the
+  template's extra fields when `metadata` was passed; `category` was ignored on
+  re-runs.
+- `pull_*_files`: an upload name containing `../` could be written outside the
+  folder, and which of two same-named files got the prefix depended on the
+  server's order.
+- Redirected writes were reported as successful.
+- A non-JSON answer, such as a login page, raises `ParseError`.
+- The API key no longer shows when the configuration is printed.
+- A `Retry-After` longer than 60 seconds is reported instead of waited out.
+
 ## [0.4.0] - 2026-12-14
 
 Syncs the client to eLabFTW API v2 6.1.1 (from 6.0.5) and adds raw-data

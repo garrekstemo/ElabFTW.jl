@@ -13,9 +13,9 @@
         @test_throws NotConfiguredError enable_elabftw()
 
         tmpdir = mktempdir()
-        configure_elabftw(url="http://test.example.com/", api_key="key-123", cache_dir=tmpdir)
+        configure_elabftw(url="https://test.example.com/", api_key="key-123", cache_dir=tmpdir)
         @test elabftw_enabled()
-        @test ElabFTW._elabftw_config.url == "http://test.example.com"
+        @test ElabFTW._elabftw_config.url == "https://test.example.com"
         @test ElabFTW._elabftw_config.api_key == "key-123"
         @test isdir(tmpdir)
 
@@ -44,9 +44,14 @@ end
 end
 
 @testset "_get_cache_path" begin
+    saved = (ElabFTW._elabftw_config.cache_dir, ElabFTW._elabftw_config.url)
     ElabFTW._elabftw_config.cache_dir = "/tmp/test_cache"
-    @test ElabFTW._get_cache_path(10, 5, "data.csv") == "/tmp/test_cache/10/data.csv"
-    @test ElabFTW._get_cache_path(10, 5, "") == "/tmp/test_cache/10/upload_5.bin"
+    ElabFTW._elabftw_config.url = "https://lab.example.com:8443"
+    root = "/tmp/test_cache/elabftw-uploads/lab.example.com_8443"
+    @test ElabFTW._get_cache_path("items", 10, 5, "data.csv") == "$root/items/10/5/data.csv"
+    @test ElabFTW._get_cache_path("items", 10, 5, "") == "$root/items/10/5/upload_5.bin"
+    @test ElabFTW._get_cache_path("items", 10, 5, "../../x") == "$root/items/10/5/.._.._x"
+    ElabFTW._elabftw_config.cache_dir, ElabFTW._elabftw_config.url = saved
 end
 
 @testset "elabftw_cache_info empty" begin

@@ -21,7 +21,8 @@ test_connection()  # Verify credentials
 ```
 
 Or set `ELABFTW_URL` and `ELABFTW_API_KEY` environment variables for
-automatic configuration on package load.
+automatic configuration on package load. Set `ELABFTW_READONLY=1` as well (or
+pass `readonly=true`) for scripts that must never change anything in eLabFTW.
 
 # Usage
 
@@ -108,7 +109,7 @@ export elabftw_http
 export ElabFTWError, HTTPError, NotConfiguredError
 export AuthError, PermissionError, NotFoundError
 export RateLimitError, ServerError, ClientError
-export NetworkError, ParseError
+export NetworkError, ParseError, ReadOnlyError, ChecksumError
 
 # Cache
 export clear_elabftw_cache, elabftw_cache_info
@@ -225,7 +226,12 @@ function __init__()
     url = get(ENV, "ELABFTW_URL", nothing)
     key = get(ENV, "ELABFTW_API_KEY", nothing)
     if !isnothing(url) && !isnothing(key) && !isempty(url) && !isempty(key)
-        configure_elabftw(url=url, api_key=key)
+        # A bad value must not stop the package from loading.
+        try
+            configure_elabftw(url=url, api_key=key)
+        catch e
+            @warn "eLabFTW not configured from the environment" reason=sprint(showerror, e)
+        end
     end
 end
 

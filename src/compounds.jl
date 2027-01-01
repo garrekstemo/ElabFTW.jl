@@ -18,7 +18,7 @@ function list_compounds(; limit::Int=20, offset::Int=0,
     url = "$(_elabftw_config.url)/api/v2/compounds?limit=$limit&offset=$offset"
     isnothing(q) || (url *= "&q=" * HTTP.escapeuri(String(q)))
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -85,10 +85,21 @@ function create_compound(; name::AbstractString, overwrite_existing::Bool=false,
     for (k, v) in kwargs
         payload[String(k)] = v
     end
-    overwrite_existing || _refuse_existing_compound(payload)
+    ids = sort!([k for k in keys(payload) if k in _COMPOUND_UNIQUE_KEYS && !isnothing(payload[k])])
+    if !overwrite_existing
+        for key in ids
+            c = _find_compound(key, payload[key])
+            isnothing(c) || throw(ArgumentError(
+                "create_compound: compound $(c["id"]) (\"$(get(c, "name", ""))\") already has " *
+                "$key = $(payload[key]). Creating would overwrite that shared compound (name, " *
+                "molecular weight, hazard flags). Use compound $(c["id"]) instead, or pass " *
+                "overwrite_existing=true if you really mean to overwrite it."))
+        end
+    end
     response = _elabftw_post(url, payload)
     id = _parse_id_from_response(response)
-    any(k -> k in _COMPOUND_UNIQUE_KEYS, keys(payload)) && _warn_if_compound_upserted(id, payload)
+    isempty(ids) || _warn_if_compound_upserted(id, "create_compound", join(ids, ", "),
+        "name and the fields you sent, molecular weight reset to 0, and unset hazard flags cleared")
     return id
 end
 
@@ -103,40 +114,37 @@ const _COMPOUND_UNIQUE_KEYS = Set([
     "pharos_ligand_id", "pubchem_cid", "rxcui", "unii", "wikidata", "wikipedia",
 ])
 
-# Pre-flight: find a readable compound that matches any unique identifier in
-# `payload` exactly, and refuse to send the create that would overwrite it.
-function _refuse_existing_compound(payload::Dict)
-    for key in sort([k for k in keys(payload) if k in _COMPOUND_UNIQUE_KEYS])
-        val = strip(string(payload[key]))
-        isempty(val) && continue
-        for c in list_compounds(q=val, limit=100)
-            existing = get(c, key, nothing)
-            (isnothing(existing) || strip(string(existing)) != val) && continue
-            throw(ArgumentError(
-                "create_compound: compound $(c["id"]) (\"$(get(c, "name", ""))\") already has " *
-                "$key = $val. Creating would overwrite that shared compound (name, " *
-                "molecular weight, hazard flags). Use compound $(c["id"]) instead, or pass " *
-                "overwrite_existing=true if you really mean to overwrite it."))
-        end
+# The readable compound whose `key` equals `value`, or `nothing`. The text search
+# also returns partial matches, so every page is read before deciding that there
+# is no exact one. The database compares text without regard to case.
+function _find_compound(key::String, value)
+    text = strip(string(value))
+    isempty(text) && return nothing
+    want = lowercase(text)
+    hits = _collect_pages(offset -> list_compounds(q=text, limit=100, offset=offset))
+    for c in hits
+        # A list row that leaves the column out says nothing about its value.
+        row = haskey(c, key) ? c : get_compound(Int(c["id"]))
+        v = get(row, key, nothing)
+        isnothing(v) || lowercase(strip(string(v))) != want || return row
     end
     return nothing
 end
 
-function _warn_if_compound_upserted(id::Int, payload::Dict)
+function _warn_if_compound_upserted(id::Int, fname::String, identifiers::String, effect::String)
     c = try
         get_compound(id)
-    catch
+    catch e
+        e isa ElabFTWError || rethrow()
         return nothing
     end
     created = _parse_elab_datetime(get(c, "created_at", nothing))
     modified = _parse_elab_datetime(get(c, "modified_at", nothing))
     (isnothing(created) || isnothing(modified)) && return nothing
     if modified - created > Dates.Second(60)
-        keys_sent = join(sort([k for k in keys(payload) if k in _COMPOUND_UNIQUE_KEYS]), ", ")
-        @warn "create_compound matched existing compound $id (created $(c["created_at"])) " *
-              "by a unique identifier ($keys_sent). Instead of creating a new compound, the " *
-              "server overwrote that one: name and the fields you sent, molecular weight " *
-              "reset to 0, and unset hazard flags cleared."
+        @warn "$fname matched existing compound $id (created $(c["created_at"])) " *
+              "by a unique identifier ($identifiers). Instead of creating a new compound, the " *
+              "server overwrote that one: $effect."
     end
     return nothing
 end
@@ -155,7 +163,7 @@ function get_compound(id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds/$id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -200,7 +208,7 @@ function update_compound(id::Int; kwargs...)
     payload = Dict{String, Any}(String(k) => _compound_patch_value(String(k), v) for (k, v) in kwargs)
     isempty(payload) && return get_compound(id)
     response = _elabftw_patch(url, payload)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 # eLabFTW 6.1 CompoundParams runs every `is_*` flag through
@@ -215,15 +223,22 @@ function _compound_patch_value(key::String, v)
 end
 
 """
-    import_compound(; cas=nothing, cid=nothing) -> Int
+    import_compound(; cas=nothing, cid=nothing, overwrite_existing=false) -> Int
 
 Import a compound from PubChem by CAS registry number or PubChem CID.
-Returns the compound ID — either a new record, or an existing one if a
-compound with the same CAS or CID is already in the database (the server
-returns 201 in both cases).
+Returns the compound ID.
 
-Exactly one of `cas` or `cid` must be provided. If both are given, the
-server silently prefers `cid`.
+If a compound with that CAS or CID is already in the database, its ID is
+returned and nothing is sent. The server would otherwise overwrite that
+compound, which is shared across the whole instance and has no revision
+history, with the PubChem data. Pass `overwrite_existing=true` to do that on
+purpose, for example to restore a damaged record.
+
+The search only sees compounds you can read, and it can't see a match on
+another identifier (an import by `cid` whose CAS number is already there). A
+warning is logged if the server reports a compound it had already.
+
+Exactly one of `cas` or `cid` must be provided.
 
 # Example
 ```julia
@@ -232,27 +247,39 @@ aspirin  = import_compound(cid=2244)
 ```
 
 # Throws
-- `ArgumentError` — neither or both of `cas` / `cid` were provided.
+- `ArgumentError` — neither or both of `cas` / `cid` were provided, or `cas` is blank.
 """
 function import_compound(;
     cas::Union{AbstractString, Nothing}=nothing,
     cid::Union{Integer, Nothing}=nothing,
+    overwrite_existing::Bool=false,
 )
     _check_enabled()
     isnothing(cas) == isnothing(cid) &&
         throw(ArgumentError("import_compound: specify exactly one of `cas` or `cid`"))
+    isnothing(cas) || !isempty(strip(cas)) ||
+        throw(ArgumentError("import_compound: `cas` is blank"))
+    key, value = isnothing(cid) ? ("cas_number", String(strip(cas))) : ("pubchem_cid", Int(cid))
+    if !overwrite_existing
+        c = _find_compound(key, value)
+        if !isnothing(c)
+            @info "import_compound: already in eLabFTW, nothing imported" id=c["id"] name=get(c, "name", "")
+            return Int(c["id"])
+        end
+    end
     url = "$(_elabftw_config.url)/api/v2/compounds"
-    payload = Dict{String, Any}("action" => "duplicate")
-    isnothing(cas) || (payload["cas"] = String(cas))
-    isnothing(cid) || (payload["cid"] = Int(cid))
+    payload = Dict{String, Any}("action" => "duplicate", (isnothing(cid) ? "cas" : "cid") => value)
     response = _elabftw_post(url, payload)
-    return _parse_id_from_response(response)
+    id = _parse_id_from_response(response)
+    _warn_if_compound_upserted(id, "import_compound", key, "its fields now hold the PubChem data")
+    return id
 end
 
 """
     delete_compound(id::Int)
 
-Delete a compound.
+Delete a compound. Compounds are shared across the whole instance, so check
+that no other team uses it first.
 """
 function delete_compound(id::Int)
     _check_enabled()
@@ -275,7 +302,7 @@ link_compound(:experiments, 42, 7)
 """
 function link_compound(entity_type::Symbol, entity_id::Int, compound_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds_links/$compound_id"
     _elabftw_post(url, Dict{String, Any}())
     return nothing
@@ -293,10 +320,10 @@ compounds = list_compound_links(:experiments, 42)
 """
 function list_compound_links(entity_type::Symbol, entity_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/compounds_links"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -317,7 +344,7 @@ function list_ghs_statements()
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/ghs_statements"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -330,7 +357,7 @@ function list_compound_ghs_statements(cid::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -343,7 +370,7 @@ function get_compound_ghs_statement(cid::Int, sid::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds/$cid/ghs_statements/$sid"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """

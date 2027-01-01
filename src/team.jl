@@ -17,7 +17,7 @@ function list_team_tags()
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/teams/current/tags"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -72,7 +72,7 @@ function list_experiments_categories()
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/teams/current/experiments_categories"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -92,7 +92,7 @@ function list_items_categories()
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/teams/current/resources_categories"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 # Map public Symbol → server endpoint segment. The server uses the singular
@@ -130,7 +130,7 @@ function _statuslike_get(kind::Symbol, entity_type::Symbol, id::Int)
     _check_enabled()
     url = "$(_statuslike_path(kind, entity_type))/$id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _statuslike_update(kind::Symbol, entity_type::Symbol, id::Int;
@@ -151,7 +151,7 @@ function _statuslike_update(kind::Symbol, entity_type::Symbol, id::Int;
     isnothing(color) || (payload["color"] = color)
     isnothing(color_fg) || (payload["color_fg"] = color_fg)
     response = _elabftw_patch(url, payload)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _statuslike_delete(kind::Symbol, entity_type::Symbol, id::Int)
@@ -229,7 +229,7 @@ function list_status(entity_type::Symbol)
     _check_enabled()
     url = _statuslike_path(:status, entity_type)
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """

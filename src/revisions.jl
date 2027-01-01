@@ -23,10 +23,10 @@ end
 """
 function list_revisions(entity_type::Symbol, entity_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/revisions"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -43,10 +43,10 @@ println(rev["body"])
 """
 function get_revision(entity_type::Symbol, entity_id::Int, revision_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/revisions/$revision_id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 """
@@ -66,8 +66,8 @@ restore_revision(:experiments, 17, revs[1]["id"])
 """
 function restore_revision(entity_type::Symbol, entity_id::Int, revision_id::Int)
     _check_enabled()
-    etype = String(entity_type)
+    etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$entity_id/revisions/$revision_id"
     response = _elabftw_patch(url, Dict{String, Any}("action" => "replace"))
-    return JSON.parse(String(response.body))
+    return _json(response)
 end

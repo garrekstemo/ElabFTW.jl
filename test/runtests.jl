@@ -1,3 +1,7 @@
+# Loading ElabFTW connects to the server named in the environment. Tests must
+# only ever talk to the mock, so forget that server first.
+foreach(k -> delete!(ENV, k), ("ELABFTW_URL", "ELABFTW_API_KEY", "ELABFTW_READONLY"))
+
 using Test
 using ElabFTW
 import HTTP, JSON, Sockets, Dates
@@ -47,7 +51,10 @@ maybe_include(name) = want(name) && isfile(joinpath(@__DIR__, "test_$(name).jl")
             include("test_utility.jl")
             include("test_batch.jl")
             include("test_errors.jl")
+            include("test_safety.jl")
         end
+        # Safety tests can also be run on their own: test_args=["safety"]
+        RUN_ALL || maybe_include("safety")
         # eLabFTW 6.1.0 surface
         for name in ("reactions", "groups", "ghs", "recurrences", "search_610", "entity_610")
             maybe_include(name)

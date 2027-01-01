@@ -35,6 +35,7 @@ test_connection()
 ```
 
 Or set `ELABFTW_URL` and `ELABFTW_API_KEY` environment variables for automatic configuration on package load.
+For scripts that only read, pass `readonly=true` or set `ELABFTW_READONLY=1`: every write then throws before anything is sent.
 
 ## Provenance: Log Analysis Results Idempotently
 
@@ -64,8 +65,8 @@ log_to_elab(
 `.elab_id` marker file *next to the running script* (the file named by
 `Base.PROGRAM_FILE`). Subsequent runs of the same script with the same `title`
 find the marker and update the existing experiment — body and metadata are
-replaced, tags are reset to the ones you pass, and attachments with matching
-filenames are replaced.
+replaced if given, tags are reset to the ones you pass, and changed attachments
+with matching filenames are replaced.
 
 > [!WARNING]
 > **REPL caveat:** idempotency tracking needs a script file. In the REPL (or a

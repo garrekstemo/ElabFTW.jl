@@ -9,6 +9,10 @@ Requires ELABFTW_URL and ELABFTW_API_KEY environment variables. If your team
 only allows creating experiments from a template, also set
 ELABFTW_TEMPLATE_ID to an experiment template the key's user can read.
 Creates temporary experiments and items, exercises the API, then cleans up.
+
+This writes to a real server. To confirm which one, ELABFTW_LIVE_TEST must be set
+to the same URL as ELABFTW_URL. Nothing here may create or change compounds or
+storage units: those are shared by every team on the instance and have no history.
 """
 
 using ElabFTW
@@ -18,6 +22,9 @@ using Test
 if !haskey(ENV, "ELABFTW_URL") || !haskey(ENV, "ELABFTW_API_KEY")
     error("Set ELABFTW_URL and ELABFTW_API_KEY environment variables before running")
 end
+
+get(ENV, "ELABFTW_LIVE_TEST", "") == ENV["ELABFTW_URL"] || error(
+    "This test writes to $(ENV["ELABFTW_URL"]). Set ELABFTW_LIVE_TEST to that URL to confirm.")
 
 configure_elabftw(
     url = ENV["ELABFTW_URL"],

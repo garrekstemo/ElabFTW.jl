@@ -36,6 +36,20 @@ Base.showerror(io::IO, ::NotConfiguredError) =
     print(io, "eLabFTW not enabled. Call configure_elabftw() first.")
 
 """
+    ReadOnlyError(method, url) <: ElabFTWError
+
+A write was attempted while read-only mode is on. Raised before anything is
+sent. See the `readonly` keyword of [`configure_elabftw`](@ref).
+"""
+struct ReadOnlyError <: ElabFTWError
+    method::String
+    url::String
+end
+
+Base.showerror(io::IO, e::ReadOnlyError) =
+    print(io, "eLabFTW is in read-only mode; refused ", e.method, " ", e.url)
+
+"""
     AuthError(url) <: HTTPError
 
 HTTP 401 — the API key is missing or invalid.
@@ -91,7 +105,9 @@ end
 """
     ServerError(status, url, body) <: HTTPError
 
-HTTP 5xx — server-side failure. Raised after retries are exhausted.
+HTTP 5xx — server-side failure. Reads are retried first. Writes are not,
+because the server may already have applied them: check the entry in eLabFTW
+before repeating a write that failed this way.
 """
 struct ServerError <: HTTPError
     status::Int
@@ -144,6 +160,19 @@ end
 
 Base.showerror(io::IO, e::ParseError) =
     print(io, "eLabFTW response parse error: ", e.message)
+
+"""
+    ChecksumError(message) <: ElabFTWError
+
+A downloaded or local file does not match the server's copy of an upload.
+Raised by [`pull_experiment_files`](@ref) and [`pull_item_files`](@ref); the
+file on disk is left as it was.
+"""
+struct ChecksumError <: ElabFTWError
+    message::String
+end
+
+Base.showerror(io::IO, e::ChecksumError) = print(io, "eLabFTW checksum error: ", e.message)
 
 """
     _http_error(status::Int, url::String, body::String) -> HTTPError

@@ -32,7 +32,7 @@ function _list_entity_tags(entity_type::String, id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/tags"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _clear_entity_tags(entity_type::String, id::Int)
@@ -64,12 +64,12 @@ end
 function _elabftw_upload_grouped(url::String, filepath::String, comment::String, group_id::Int)
     isfile(filepath) || throw(ParseError("File not found: $filepath"))
     headers = _auth_headers()
-    _run_with_retry(url) do
+    _run_with_retry("POST", url) do
         io = open(filepath)
         try
             form = HTTP.Form(Dict("file" => io, "comment" => comment,
                                   "group_id" => string(group_id)))
-            HTTP.post(url, headers, form; _HTTP_OPTS...)
+            HTTP.post(url, headers, form; _http_opts()...)
         finally
             close(io)
         end
@@ -113,14 +113,14 @@ function _list_entity_uploads(entity_type::String, id::Int;
         url *= "?state=" * (state isa Int ? string(state) : join(state, ","))
     end
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _get_entity_upload(entity_type::String, id::Int, upload_id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads/$upload_id"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _update_entity_upload(entity_type::String, id::Int, upload_id::Int;
@@ -139,7 +139,7 @@ function _update_entity_upload(entity_type::String, id::Int, upload_id::Int;
     isnothing(comment) || (payload["comment"] = comment)
     isnothing(state) || (payload["state"] = state)
     response = _elabftw_patch(url, payload)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _replace_entity_upload(entity_type::String, id::Int, upload_id::Int,
@@ -162,6 +162,13 @@ end
 # Steps
 # =============================================================================
 
+# A 0/1 column as a Bool. A missing or odd value is an error, never a guess.
+function _flag(record::AbstractDict, key::String)
+    v = get(record, key, nothing)
+    v in (0, 1, "0", "1") || throw(ParseError("expected 0 or 1 in \"$key\", got $(repr(v))"))
+    return v in (1, "1")
+end
+
 function _add_entity_step(entity_type::String, id::Int, body::String;
     group_id::Union{Int, Nothing}=nothing,
 )
@@ -177,11 +184,19 @@ function _list_entity_steps(entity_type::String, id::Int)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/steps"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
-function _finish_entity_step(entity_type::String, id::Int, step_id::Int)
+function _finish_entity_step(entity_type::String, id::Int, step_id::Int;
+    finished::Union{Bool, Nothing}=nothing,
+)
     _check_enabled()
+    if !isnothing(finished)
+        steps = _list_entity_steps(entity_type, id)
+        i = findfirst(s -> s["id"] == step_id, steps)
+        isnothing(i) && throw(ArgumentError("finish_step: $entity_type $id has no step $step_id"))
+        _flag(steps[i], "finished") == finished && return nothing
+    end
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/steps/$step_id"
     _elabftw_patch(url, Dict{String, Any}("action" => "finish"))
     return nothing
@@ -240,7 +255,7 @@ function _list_entity_links(entity_type::String, id::Int, target_type::String)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/$(target_type)_links"
     response = _elabftw_request(url)
-    return JSON.parse(String(response.body))
+    return _json(response)
 end
 
 function _unlink_entity(entity_type::String, id::Int, target_type::String, target_id::Int)

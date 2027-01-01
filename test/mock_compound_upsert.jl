@@ -54,5 +54,7 @@ push!(MOCK_ROUTE_HOOKS, function (state, method, rest, req)
                any(k -> occursin(ql, lowercase(string(something(get(c, k, nothing), "")))),
                    ("name", "cas_number", "inchi_key", "pubchem_cid", "smiles", "molecular_formula"))]
     sort!(hits; by=c -> c["id"])
-    return json_response(hits[1:min(end, parse(Int, get(params, "limit", "20")))])
+    offset = parse(Int, get(params, "offset", "0"))
+    limit = parse(Int, get(params, "limit", "20"))
+    return json_response(hits[offset+1:min(end, offset + limit)])
 end)
