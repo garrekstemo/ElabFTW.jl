@@ -8,9 +8,11 @@ and this project adheres to
 
 ## [Unreleased]
 
-A pass over the whole package for bugs, unintended writes and results that
-depend on server order or user preferences. The next release needs a minor
-version bump because of the changes listed first.
+## [0.5.0] - 2027-01-02
+
+Fixes downloads that could delete a folder, and follows a pass over the whole
+package for bugs, unintended writes and results that depend on server order or
+user preferences. Minor version bump because of the changes listed first.
 
 ### Changed (may need action)
 
@@ -350,6 +352,7 @@ First release.
   CI, and a monthly CI drift check against the vendored upstream OpenAPI spec
   (`upstream/openapi.yaml`, eLabFTW 5.5.12).
 
+[0.5.0]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.5.0
 [0.4.0]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.4.0
 [0.3.3]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.3.3
 [0.3.2]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.3.2
