@@ -8,10 +8,10 @@
         @testset "The API key only goes to https or to this machine" begin
             for (url, want) in ("https://lab.example.com/" => "https://lab.example.com",
                                 " https://lab.example.com:8443// " => "https://lab.example.com:8443",
-                                "HTTPS://lab.example.com" => "HTTPS://lab.example.com",
+                                "HTTPS://Lab.Example.com:443/Elab" => "https://lab.example.com/Elab",
                                 "http://localhost:8080" => "http://localhost:8080",
-                                "http://127.0.0.1:80" => "http://127.0.0.1:80",
-                                "http://[::1]:80" => "http://[::1]:80")
+                                "http://127.0.0.1:80" => "http://127.0.0.1",
+                                "http://[::1]:8080" => "http://[::1]:8080")
                 configure(; url=url)
                 @test cfg.url == want
             end

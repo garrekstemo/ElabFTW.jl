@@ -238,12 +238,13 @@ const ENDPOINTS = Pair[
     # Compounds
     list_compounds => ["GET /compounds?limit=20&offset=0"],
     (() -> list_compounds(q="a b", limit=5, offset=2)) => ["GET /compounds?limit=5&offset=2&q=a%20b"],
+    (() -> list_compounds(order=:id, sort=:asc)) => ["GET /compounds?limit=20&offset=0&order=id&sort=asc"],
     (() -> create_compound(name="N", is_toxic=true)) => ["POST /compounds" => Dict("name" => "N", "is_toxic" => true)],
     (() -> get_compound(7)) => ["GET /compounds/7"],
     (() -> update_compound(7; name="N", is_toxic=1, is_flammable=false)) =>
         ["PATCH /compounds/7" => Dict("name" => "N", "is_toxic" => "on", "is_flammable" => "off")],
     (() -> import_compound(cid=2244)) =>     # looks for an existing one first, and afterwards at what it got
-        ["GET /compounds?limit=100&offset=0&q=2244", "POST /compounds" => Dict("action" => "duplicate", "cid" => 2244),
+        ["GET /compounds?limit=100&offset=0&q=2244&order=id&sort=asc", "POST /compounds" => Dict("action" => "duplicate", "cid" => 2244),
          "GET /compounds/99"],
     (() -> delete_compound(7)) => ["DELETE /compounds/7"],
     (() -> link_compound(:items, 7, 8)) => ["POST /items/7/compounds_links/8" => Dict()],
@@ -313,8 +314,10 @@ function canned_answer(method, target)
     method == "POST" && return HTTP.Response(201, ["Location" => "/api/v2/things/99"], "")
     method == "DELETE" && return HTTP.Response(204, "")
     path = first(split(target, "?"))
-    occursin("format=", target) && return HTTP.Response(200,
-        occursin("pdf", target) ? "%PDF-1.7" : occursin(r"png|/reactions/", target) ? b"\x89PNG" : occursin("=eln", target) ? "PK" : "the file")
+    occursin("=elnhtml", target) && return HTTP.Response(200, ["Content-Type" => "text/html; charset=UTF-8"], WHOLE["html"])
+    occursin("/reactions/", target) && occursin("format=", target) && return HTTP.Response(200, ["Content-Type" => "image/png"], WHOLE["png"])
+    occursin("format=", target) && return named(occursin("pdf", target) ? WHOLE["pdf"] :
+        occursin("png", target) ? WHOLE["png"] : occursin(r"=(eln|zip)", target) ? WHOLE["zip"] : "the file")
     # Endings of listings; everything else is a single record
     one = occursin(r"/(\d+|me|info)$", path) && !occursin(r"/events/\d+$", path) || method == "PATCH"
     # create_container compares the listings before and after its POST

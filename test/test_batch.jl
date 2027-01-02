@@ -73,6 +73,8 @@ end
     end
 
     @testset "Tagging and updating" begin
+        # A tag given twice is sent once
+        @test length(writes(requests_during(() -> printed(() -> b.tag(["w", "w"]; query="batch 205"))))) == 1
         @test b.tag("one"; query="batch 20") == b.tag(["two", "three"]; query="batch 20") == ids[[20; 200:205]]
         @test tag_names(ids[20]) == ["one", "two", "three"] && isempty(tag_names(ids[21]))
         # Appending keeps the body and its type (1 is HTML); replacing sets both

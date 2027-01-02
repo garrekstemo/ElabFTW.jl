@@ -61,9 +61,7 @@ function create_from_template(template_id::Int;
         update_experiment(id; title=title, body=body, content_type=content_type)
     end
 
-    for tag in tags
-        tag_experiment(id, tag)
-    end
+    isempty(tags) || tag_experiment(id, tags)
 
     return id
 end

@@ -1,10 +1,12 @@
 # Compound CRUD and linking
 
 """
-    list_compounds(; limit=20, offset=0, q=nothing) -> Vector{Dict}
+    list_compounds(; limit=20, offset=0, q=nothing, order=nothing, sort=nothing) -> Vector{Dict}
 
 List compounds in eLabFTW. `q` is a text search over the names,
-identifiers (CAS, InChIKey, PubChem CID, ...), formula and GHS codes.
+identifiers (CAS, InChIKey, PubChem CID, ...), formula and GHS codes. The server
+lists the last changed first; to read several pages, pass `order=:id, sort=:asc`,
+because compounds changed in the same second have no fixed order.
 
 # Example
 ```julia
@@ -13,10 +15,13 @@ list_compounds(q="67-56-1")
 ```
 """
 function list_compounds(; limit::Int=20, offset::Int=0,
-                        q::Union{AbstractString, Nothing}=nothing)
+                        q::Union{AbstractString, Nothing}=nothing,
+                        order::Union{Symbol, Nothing}=nothing, sort::Union{Symbol, Nothing}=nothing)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/compounds?limit=$limit&offset=$offset"
     isnothing(q) || (url *= "&q=" * HTTP.escapeuri(String(q)))
+    isnothing(order) || (url *= "&order=$order")
+    isnothing(sort) || (url *= "&sort=$sort")
     response = _elabftw_request(url)
     return _json(response)
 end
@@ -121,12 +126,13 @@ const _COMPOUND_UNIQUE_KEYS = Set([
 
 # The readable compound whose `key` equals `value`, or `nothing`. The text search
 # also returns partial matches, so every page is read before deciding that there
-# is no exact one. The database compares text without regard to case.
+# is no exact one; by ID, because the server's own order (last change) has ties, which
+# may come in another order on the next page. The database compares text without regard to case.
 function _find_compound(key::String, value)
     text = strip(string(value))
     isempty(text) && return nothing
     want = lowercase(text)
-    hits = _collect_pages(offset -> list_compounds(q=text, limit=100, offset=offset))
+    hits = _collect_pages(offset -> list_compounds(q=text, limit=100, offset=offset, order=:id, sort=:asc))
     for c in hits
         # A list row that leaves the column out says nothing about its value.
         row = haskey(c, key) ? c : get_compound(Int(c["id"]))

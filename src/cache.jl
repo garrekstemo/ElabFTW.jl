@@ -41,7 +41,7 @@ function _download_upload(entity_type::String, id::Int, upload_id::Int, filename
 
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads/$upload_id?format=binary"
     response = _elabftw_request(url; accept="application/octet-stream")
-    _check_download(response)
+    _check_named(response)
     _atomic_write(cache_path, response.body)
     @info "Downloaded and cached" path=cache_path
     return cache_path

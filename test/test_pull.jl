@@ -60,6 +60,13 @@
                     "<tr><td>Entry field</td><td>S1</td><td>S2</td><td>50</td><td colspan=2>10 min</td></tr></table>") == ["50"]
         @test isempty(value(replace(merged, " colspan=\"2\"" => "")))
 
+        # Cells merged downwards: each row has the value, and the notes stay notes
+        down = "<table><tr><td>Sample</td><td>t</td><td rowspan=\"3\">25</td><td>Measured</td></tr>" *
+               "<tr><td>Reference</td><td>tRef</td><td>Room temperature</td></tr>" *
+               "<tr><td>Air</td><td>tAir</td><td>n</td></tr><tr><td>Other</td><td>tOther</td><td>30</td><td>n</td></tr></table>"
+        @test [x.name => x.value for x in form_fields(down, ["t", "tRef", "tAir", "tOther"])] ==
+              ["t" => "25", "tAir" => "25", "tOther" => "30", "tRef" => "25"]
+
         sideways = """
         <table><tr><td>項目</td><td>形状・サイズ / shape-size</td><td>測定元素・軌道 /Element-orbital</td><td>氏名 / Name</td></tr>
         <tr><td>metadata_key</td><td>shapeAndSize</td><td>elementOrbital</td><td>userName</td></tr>
@@ -175,6 +182,10 @@
         meanwhile(m, r, req) = (query(req, "format", "") == "binary" && write(joinpath(dest, "x.csv"), "new data"); nothing)
         @test with_hook(() -> caught(() -> list(dest)), meanwhile) isa ChecksumError
         @test readdir(dest) == ["x.csv"] && read(joinpath(dest, "x.csv"), String) == "new data"
+        # Or it replaces the file that is being compared
+        dest = mktempdir(); write(joinpath(dest, "x.csv"), good); set(up(1, "x.csv", good; hash=nothing))
+        @test with_hook(() -> caught(() -> list(dest)), meanwhile) isa ChecksumError
+        @test read(joinpath(dest, "x.csv"), String) == "new data"
         # Files of an item
         item = create_item(title="sample"); f = joinpath(mktempdir(), "i.csv"); write(f, "item data")
         upload_to_item(item, f)

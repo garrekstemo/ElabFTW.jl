@@ -99,6 +99,21 @@
             @test with_hook(() -> caught(() -> download_export(:items, 1, old; format="csv")), (_, _, _) -> answer) isa ParseError
         end
         @test with_hook(() -> caught(() -> download_export(:items, 1, old; format="json")), (_, _, _) -> HTTP.Response(200, "Down")) isa ParseError
+        # A plain-text message of a proxy is no CSV file and no attachment
+        text = (_, _, _) -> HTTP.Response(200, ["Content-Type" => "text/plain"], "Service temporarily unavailable")
+        for f in (get_it, () -> download_export(:items, 1, old; format="csv"))
+            @test with_hook(() -> caught(f), text) isa ParseError
+        end
+        # A file that lacks its end is refused, a complete one is saved
+        for (format, whole) in ("pdf" => "pdf", "pdfa" => "pdf", "qrpdf" => "pdf", "qrpng" => "png", "eln" => "zip", "zip" => "zip", "zipa" => "zip", "elnhtml" => "html")
+            body = WHOLE[whole]
+            get_export(bytes) = with_hook(() -> caught(() -> download_export(:items, 1, old; format=format)),
+                (_, _, _) -> format == "elnhtml" ? HTTP.Response(200, ["Content-Type" => "text/html"], bytes) : named(bytes))
+            write(old, "good")
+            @test get_export(body[1:end÷2]) isa ParseError && read(old, String) == "good"
+            @test isnothing(get_export(body)) && read(old) == Vector{UInt8}(body)
+        end
+        write(old, "good")
         @test read(old, String) == "good"
         @test JSON.parse(String(with_hook(() -> create_export(:items, 1; format="json"), (_, _, _) -> reply(Dict("id" => 1))))) == Dict("id" => 1)
         report = (_, _, _) -> HTTP.Response(200, ["Content-Type" => "text/html", "Content-Disposition" => "attachment; filename=r.html"], html)

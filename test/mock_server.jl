@@ -58,6 +58,11 @@ answer(m::Mock, req) = lock(m.lock) do
     end
 end
 
+# Files as the server makes them, and the shortest contents that pass for complete ones
+named(body; type="application/octet-stream") =
+    HTTP.Response(200, ["Content-Type" => type, "Content-Disposition" => "inline; filename=\"f\""], body)
+const WHOLE = Dict("pdf" => "%PDF-1.7\n%%EOF\n", "png" => b"\x89PNG....IEND\xaeB`\x82", "zip" => b"PK\x03\x04..PK\x05\x06......",
+    "html" => "<!DOCTYPE HTML>\n<html><script type='application/ld+json'>{}</script></html>\n")
 reply(data; status=200) = HTTP.Response(status, ["Content-Type" => "application/json"], JSON.json(data))
 created(path) = HTTP.Response(201, ["Location" => "/api/v2/$path"], "")
 not_found() = HTTP.Response(404, "Not Found")
@@ -110,6 +115,8 @@ function search(name, table, req)
             if any(k -> occursin(q, lowercase(string(get(e, k, "")))), keys) &&
                issubset(tags, [t["tag"] for t in get(e, "_tags", [])])]
     sort!(hits; by=e -> e["id"], rev=query(req, "sort", "asc") == "desc")
+    # By default compounds come by date, and those of the same second in any order
+    name == "compounds" && query(req, "order", "") != "id" && reverse!(hits, 1, rand(0:length(hits)))
     offset, limit = parse(Int, query(req, "offset", "0")), parse(Int, query(req, "limit", "20"))
     return hits[offset+1:min(end, offset + limit)]
 end
@@ -173,7 +180,7 @@ function subresource(m, method, rest, entry, req)
         deleteat!(rows, i)
         return HTTP.Response(204, "")
     elseif method == "GET"
-        return HTTP.Response(200, rows[i]["_bytes"])
+        return named(rows[i]["_bytes"])
     elseif method == "POST"                                 # replace an upload: the old one is archived
         rows[i]["state"] = 2
         push!(rows, upload_row(new_id!(m), req))

@@ -26,6 +26,11 @@ and this project adheres to
 - `create_compound` refuses `action`, which turned the call into an import, and
   compound flags given as text must be `"on"`, `"off"`, `"1"` or `"0"`. Any other
   text used to clear the flag.
+- `log_to_elab` no longer replaces an attachment that was added by hand and has the
+  name of a new one. Both are kept. Files that come from the `template` are still
+  replaced.
+- A `.elab_id` file that lists two experiments for the same title and server, as
+  after merging two folders, is an error. The first one used to be changed.
 - The folder for cached downloads has a new name per server, so files are
   downloaded once more.
 
@@ -43,6 +48,16 @@ Writing to the wrong entry, or losing data:
 - `log_to_elab` checks that `.elab_id` can be written before it creates an
   experiment, and scripts of one folder that finish at the same time no longer
   drop each other's entries from that file.
+- A request that a proxy only queued (status 202) counted as done, and the number
+  of its job could be taken for the ID of the new entry. IDs are now only read from
+  addresses of the eLabFTW API.
+- `create_compound` could miss an existing compound among more than 100 similar
+  ones, and overwrite it.
+- `log_to_elab` adds new tags before it removes old ones, so a failure in between
+  cannot leave the experiment without tags. An attachment that cannot be read is
+  found before anything is sent.
+- The same server written in another way (`https://LAB.example:443`) is recognized
+  in `.elab_id`, where it led to a second experiment.
 - Merging metadata with a template: an answer without the metadata, or `nothing`
   for the extra fields, could wipe the fields of the experiment.
 - Listings that change while they are read: entries were skipped if others were
@@ -61,7 +76,8 @@ Files:
 
 - A login page, an empty answer, a part of the file or a JSON record was saved as
   the downloaded file, and stayed in the cache. Exports are checked by their first
-  bytes.
+  bytes, and by their last ones, so that a cut-off file is refused.
+- `form_fields` took the notes for the value if a cell was merged downwards.
 - `clear_elabftw_cache()` before `configure_elabftw` deleted a folder named
   `elabftw-uploads` in the current folder. A relative `cache_dir` is now fixed
   when it is set.

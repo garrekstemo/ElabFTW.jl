@@ -34,10 +34,10 @@
             with_failures(() -> upload_to_experiment(exp, path), (m, r) -> "uploads" in r, 429, 429)
             @test read(download_experiment_upload(exp, list_experiment_uploads(exp)[1]["id"]), String) == "0123456789"
             for (send, name) in ((() -> upload_to_experiment(exp, path; group_id=3), "uploads"), (() -> import_file(path), "import"))
-                sizes = Int[]
+                sent = Bool[]
                 caught(() -> with_hook(send, (m, r, req) -> name in r && m == "POST" ?
-                    (push!(sizes, length(req.body)); HTTP.Response(429, ["Retry-After" => "0"], "")) : nothing))
-                @test length(sizes) == 3 && allequal(sizes) && sizes[1] > 10
+                    (push!(sent, occursin("0123456789", String(copy(req.body)))); HTTP.Response(429, ["Retry-After" => "0"], "")) : nothing))
+                @test sent == [true, true, true]
             end
             # 429 means the request was not processed, so a write is repeated too
             create_it() = with_failures(() -> create_experiment(title="x"), (m, r) -> m == "POST", 429, 429)
@@ -173,7 +173,8 @@
             @test parse_id(loc) == 42
         end
         @test parse_id(nothing, "{\"id\": 42}") == parse_id(nothing, "{\"id\": \"42\"}") == 42
-        for loc in ("/api/v2/items/", "/api/v2/items/4x", "/api/v2/items/x42", "/api/v2/items/42/tags", "42", "/" * "9"^30)
+        for loc in ("/api/v2/items/", "/api/v2/items/4x", "/api/v2/items/x42", "/api/v2/items/42/tags", "42", "/jobs/42",
+                    "https://x.org/queue/42", "/api/v2/items/" * "9"^30)
             @test_throws ParseError parse_id(loc)
         end
         for body in ("", "{}", "[]", "[42]", "{\"id\": null}", "{\"id\": \"x\"}", "{\"id\": 4.5}", "{\"id\": true}", "<html>")

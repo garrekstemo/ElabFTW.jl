@@ -31,8 +31,12 @@ function _read_elab_entries(path::String)
         data = JSON.parsefile(path)
         rows = haskey(data, "entries") ? data["entries"] : [data]
         all(r -> _is_id(r["id"]), rows) || error("an ID is not a positive whole number")
-        return [Dict{String, Any}("id" => r["id"], "title" => String(r["title"]),
-                                  "url" => get(r, "url", nothing)) for r in rows]
+        entries = [Dict{String, Any}("id" => r["id"], "title" => String(r["title"]),
+            "url" => isnothing(get(r, "url", nothing)) ? nothing : _plain_url(r["url"])) for r in rows]
+        # As after merging the files of two folders. Either one could be the wrong one.
+        allunique((e["title"], e["url"]) for e in unique(entries)) ||
+            error("two experiments have the same title and server")
+        return entries
     catch e
         e isa InterruptException && rethrow()
         # Carrying on would create a duplicate experiment.
@@ -112,6 +116,12 @@ end
 function _check_attachments(filepaths::Vector{String})
     for f in filepaths
         isfile(f) || throw(ArgumentError("log_to_elab: attachment not found: $f"))
+        try
+            close(open(f))
+        catch e
+            e isa SystemError || rethrow()
+            throw(ArgumentError("log_to_elab: attachment cannot be read: $f"))
+        end
     end
     allunique(basename.(filepaths)) ||
         throw(ArgumentError("log_to_elab: two attachments have the same file name; " *
@@ -124,8 +134,9 @@ Replace attachments by filename. A file the entry already holds unchanged is
 left alone. Otherwise the new file replaces the newest one of that name, which the
 server archives. Nothing is deleted, and other files of the same name, such as one
 added by hand, are not touched: files uploaded here have their name as comment.
+With `from_template`, a file without that comment is the template's, and is replaced.
 """
-function _replace_attachments(experiment_id::Int, filepaths::Vector{String})
+function _replace_attachments(experiment_id::Int, filepaths::Vector{String}; from_template::Bool)
     isempty(filepaths) && return
     existing = filter(u -> get(u, "state", 1) == 1, _records(_list_entity_uploads("experiments", experiment_id)))
     for filepath in filepaths
@@ -133,7 +144,7 @@ function _replace_attachments(experiment_id::Int, filepaths::Vector{String})
         olds = filter(u -> get(u, "real_name", "") == fname, existing)
         hash = bytes2hex(open(SHA.sha256, filepath))
         own = filter(u -> get(u, "comment", nothing) == fname, olds)
-        isempty(own) && (own = olds)
+        isempty(own) && from_template && (own = olds)
         any(u -> _server_sha256(u) == hash, own) && continue
         if isempty(own)
             upload_to_experiment(experiment_id, filepath; comment=fname)
@@ -151,16 +162,16 @@ function _server_sha256(upload::AbstractDict)
         !isempty(hash) ? lowercase(hash) : nothing
 end
 
-# Only the differences are sent, so a failure part-way never strips the entry of
-# tags it should keep.
+# Only the differences are sent, and the new tags first, so a failure part-way never
+# strips the entry of its tags.
 function _sync_tags(experiment_id::Int, tags::Vector{String})
     current = _records(list_experiment_tags(experiment_id), "tag_id")
-    for t in current
-        t["tag"] in tags || untag_experiment(experiment_id, Int(t["tag_id"]))
-    end
     have = Set(t["tag"] for t in current)
     for tag in unique(tags)
         tag in have || tag_experiment(experiment_id, tag)
+    end
+    for t in current
+        t["tag"] in tags || untag_experiment(experiment_id, Int(t["tag_id"]))
     end
 end
 
@@ -310,7 +321,7 @@ function log_to_elab(;
         # The entry may hold tags and attachments already, from an earlier run or
         # from the template. Both cases go the same way, so that the first run and
         # the next ones end in the same state.
-        _replace_attachments(id, attachments)
+        _replace_attachments(id, attachments; from_template=!isnothing(template))
         isnothing(tags) || _sync_tags(id, tags)
     end
 
