@@ -156,6 +156,8 @@ The server returned a response that couldn't be interpreted — missing
 """
 struct ParseError <: ElabFTWError
     message::String
+    # The message may quote the server's answer
+    ParseError(message) = new(_redact(message))
 end
 
 Base.showerror(io::IO, e::ParseError) =

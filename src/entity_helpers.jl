@@ -17,7 +17,7 @@ type: `2` = Markdown (default), `1` = HTML.
 function _create_entity(entity_type::String;
     title::Union{String, Nothing} = nothing,
     body::Union{String, Nothing} = nothing,
-    content_type::Int = 2,
+    content_type::Union{Int, Nothing} = nothing,
     category::Union{Int, Nothing} = nothing,
     metadata::Union{AbstractDict, AbstractString, Nothing} = nothing,
     template::Union{Int, Nothing} = nothing
@@ -34,8 +34,8 @@ function _create_entity(entity_type::String;
     end
     if !isnothing(body) && !isempty(body)
         payload["body"] = body
-        payload["content_type"] = content_type
     end
+    isnothing(content_type) || (payload["content_type"] = content_type)
     if !isnothing(category)
         payload["category"] = category
     end
@@ -72,7 +72,7 @@ the PATCH body. This reaches fields like `rating`, `status`, `date`, `canread`,
 function _update_entity(entity_type::String, id::Int;
     title::Union{String, Nothing} = nothing,
     body::Union{String, Nothing} = nothing,
-    content_type::Union{Int, Nothing} = 2,
+    content_type::Union{Int, Nothing} = isnothing(body) ? nothing : 2,
     metadata::Union{AbstractDict, AbstractString, Nothing} = nothing,
     kwargs...
 )
@@ -85,8 +85,8 @@ function _update_entity(entity_type::String, id::Int;
     end
     if !isnothing(body)
         payload["body"] = body
-        isnothing(content_type) || (payload["content_type"] = content_type)
     end
+    isnothing(content_type) || (payload["content_type"] = content_type)
     if !isnothing(metadata)
         payload["metadata"] = _encode_metadata(metadata)
     end
@@ -133,7 +133,7 @@ function _check_search_610(extra_fields, reaction_structure_type, reaction_role,
         throw(ArgumentError("reaction_structure_type must be one of $(join(_REACTION_STRUCTURE_TYPES, ", ")); got \"$reaction_structure_type\""))
     isnothing(reaction_role) || String(reaction_role) in _REACTION_ROLES ||
         throw(ArgumentError("reaction_role must be one of $(join(_REACTION_ROLES, ", ")); got \"$reaction_role\""))
-    isnothing(reaction_key) || occursin(r"^[0-9a-f]{64}$", reaction_key) ||
+    isnothing(reaction_key) || occursin(r"^[0-9a-f]{64}\z", reaction_key) ||
         throw(ArgumentError("reaction_key must be 64 lowercase hex characters"))
     return nothing
 end
@@ -229,6 +229,8 @@ function _list_entities(entity_type::String;
         push!(params, "reaction_structure=$(HTTP.escapeuri(reaction_structure))")
     isnothing(reaction_structure_type) ||
         push!(params, "reaction_structure_type=$(String(reaction_structure_type))")
+    reaction_exact && !isnothing(reaction_structure_type) &&
+        throw(ArgumentError("reaction_exact has no effect on a SMARTS pattern; leave one of the two out"))
     reaction_exact && push!(params, "reaction_exact=1")
     isnothing(reaction_role) || push!(params, "reaction_role=$(String(reaction_role))")
     isnothing(reaction_compound) || push!(params, "reaction_compound=$reaction_compound")
@@ -240,8 +242,10 @@ function _list_entities(entity_type::String;
     return _json(response)
 end
 
-_csv_ints(v::Int) = string(v)
-_csv_ints(v::Vector{Int}) = join(v, ",")
+_csv_ints(v::Integer) = string(v)
+# The server reads an empty filter as no filter, and would answer with everything.
+_csv_ints(v::AbstractVector{<:Integer}) = isempty(v) ?
+    throw(ArgumentError("a filter with no values matches nothing; leave it out to get everything")) : join(v, ",")
 
 """
     _duplicate_entity(entity_type, id) -> Int
@@ -269,22 +273,36 @@ end
 Call `fetch_page(offset)` until it returns a page with nothing new, and return
 every row once. The offset advances by the number of rows received, not the
 number asked for, so a server that caps the page size does not end the listing
-early.
+early. Each page starts with the last row of the one before. If it does not,
+entries were added or removed in the meantime, and the listing starts again:
+going on could skip some entries and keep others that no longer match.
 """
 function _collect_pages(fetch_page)
+    for _ in 1:5
+        rows = _collect_pages_once(fetch_page)
+        isnothing(rows) || return rows
+    end
+    throw(ParseError("the listing changed each time it was read, or the server sends the same " *
+                     "page again and again; nothing was done with it"))
+end
+
+function _collect_pages_once(fetch_page)
     rows = Any[]
     seen = Set{Int}()
     offset = 0
+    overlap = nothing
     while true
-        page = fetch_page(offset)
-        fresh = [r for r in page if !(Int(r["id"]) in seen)]
-        isempty(fresh) && return rows
-        for r in fresh
-            Int(r["id"]) in seen && continue
-            push!(seen, Int(r["id"]))
+        page = _records(fetch_page(offset))
+        isnothing(overlap) || (!isempty(page) && page[1]["id"] == overlap) || return nothing
+        before = length(rows)
+        for r in page
+            r["id"] in seen && continue
+            push!(seen, r["id"])
             push!(rows, r)
         end
-        offset += length(page)
+        length(rows) == before && return rows
+        overlap = length(page) > 1 ? page[end]["id"] : nothing
+        offset += max(1, length(page) - 1)
     end
 end
 

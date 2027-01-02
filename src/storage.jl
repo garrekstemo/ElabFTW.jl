@@ -71,6 +71,7 @@ function download_storage_unit_hazards(id::Int, filepath::String)
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/storage_units/$id?format=pdf"
     response = _elabftw_request(url; accept="application/pdf")
+    _check_made_file(response, "pdf")
     _atomic_write(filepath, response.body)
     return filepath
 end
@@ -238,7 +239,7 @@ container row ID.
 # Implementation note
 The server's `Location` header on create points at an unusable
 `containers2items/{storage_id}` URL, so this function re-lists the
-entity's containers and returns the newest row with the matching
+entity's containers before and after, and returns the new row with the matching
 `storage_id`.
 
 # Example
@@ -249,7 +250,8 @@ cid = create_container(:items, 42; storage_id=7, qty_stored=50, qty_unit="mL")
 # Throws
 - `ClientError` (400) — the storage unit has a `capacity` and is already full.
 - `ParseError` — the POST succeeded but the follow-up listing has no row
-  matching `storage_id`. Indicates server behavior has drifted; open an issue.
+  matching `storage_id`, or several because someone else added one at the same
+  moment. The container exists; find it with [`list_containers`](@ref).
 """
 function create_container(
     entity_type::Symbol,
@@ -266,12 +268,19 @@ function create_container(
         "qty_stored" => qty_stored
     )
     !isempty(qty_unit) && (payload["qty_unit"] = qty_unit)
+    rows() = _records(list_containers(entity_type, entity_id), "id", "storage_id")
+    before = Set(r["id"] for r in rows())
     _elabftw_post(url, payload)
-    rows = list_containers(entity_type, entity_id)
-    matches = filter(r -> Int(r["storage_id"]) == storage_id, rows)
-    isempty(matches) &&
-        throw(ParseError("create_container: POST succeeded but no matching row found in listing"))
-    return maximum(r -> Int(r["id"]), matches)
+    new = try
+        [r["id"] for r in rows() if r["storage_id"] == storage_id && !(r["id"] in before)]
+    catch e
+        e isa ElabFTWError || rethrow()
+        throw(ParseError("create_container: the container was created, but its ID could not be " *
+                         "looked up: " * sprint(showerror, e)))
+    end
+    length(new) == 1 || throw(ParseError("create_container: the container was created, but " *
+        "$(length(new)) new rows are listed, so its ID is unknown; check list_containers"))
+    return only(new)
 end
 
 """

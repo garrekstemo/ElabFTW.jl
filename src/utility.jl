@@ -112,7 +112,8 @@ end
 """
     import_file(filepath::String; entity_type=:experiments, category=nothing) -> Int
 
-Import a file (.eln, .csv, etc.) into eLabFTW. Returns the created entity ID.
+Import a file (.eln, .csv, etc.) into eLabFTW. Returns the **number** of entries
+that were imported. The server does not say which IDs they got.
 
 # Arguments
 - `filepath::String` — Path to file to import
@@ -178,6 +179,7 @@ function create_export(entity_type::Symbol, id::Int; format::String="eln")
     etype = _etype(entity_type)
     url = "$(_elabftw_config.url)/api/v2/$etype/$id?format=$format"
     response = _elabftw_request(url; accept="application/octet-stream")
+    _check_made_file(response, format)
     # Return the raw binary content — caller should write to file
     return response.body
 end
@@ -274,6 +276,7 @@ function post_instance_action(action::String; kwargs...)
     url = "$(_elabftw_config.url)/api/v2/instance"
     payload = Dict{String, Any}("action" => action)
     for (k, v) in kwargs
+        k === :action && throw(ArgumentError("post_instance_action: the action is given twice"))
         payload[String(k)] = v
     end
     response = _elabftw_post(url, payload)
@@ -281,5 +284,5 @@ function post_instance_action(action::String; kwargs...)
     isempty(loc) && return nothing
     m = match(r"/(\d+)$", loc)
     isnothing(m) && return nothing
-    return parse(Int, m.captures[1])
+    return tryparse(Int, m.captures[1])
 end

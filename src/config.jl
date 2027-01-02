@@ -49,11 +49,17 @@ end
 function _check_url(url::AbstractString, allow_http::Bool)
     u = String(rstrip(strip(url), '/'))
     m = match(r"^(https?)://(\[[^\]]*\]|[^/:?#]+)"i, u)
-    isnothing(m) && throw(ArgumentError("configure_elabftw: url must start with https://; got $(repr(u))"))
+    isnothing(m) && throw(ArgumentError("configure_elabftw: url must start with https://"))
+    # In "http://localhost:80@example.com" the host is example.com
+    occursin('@', first(split(u[length(m.captures[1])+4:end], r"[/?#]"))) && throw(ArgumentError(
+        "configure_elabftw: url must not contain a user name or password"))
+    # Everything after "?" or "#" is no longer part of the path a request goes to
+    occursin(r"[?#\s]", u) && throw(ArgumentError(
+        "configure_elabftw: url must not contain a query, a fragment or spaces"))
     host = lowercase(m.captures[2])
     isloopback = host == "localhost" || host == "[::1]" || occursin(r"^127(\.\d{1,3}){3}$", host)
     lowercase(m.captures[1]) == "https" || isloopback || allow_http || throw(ArgumentError(
-        "configure_elabftw: $u would send the API key unencrypted. Use https://, or pass " *
+        "configure_elabftw: http:// would send the API key unencrypted. Use https://, or pass " *
         "allow_http=true if you trust the network."))
     return u
 end
@@ -105,12 +111,21 @@ function configure_elabftw(;
     checked_url = _check_url(url, allow_http)
     key = String(strip(api_key))
     isempty(key) && throw(ArgumentError("configure_elabftw: api_key is empty"))
-    (connect_timeout > 0 && timeout > 0) ||
-        throw(ArgumentError("configure_elabftw: connect_timeout and timeout must be positive"))
+    occursin(key, checked_url) && throw(ArgumentError("configure_elabftw: the url contains the API key"))
+    (0 < connect_timeout < Inf && 0 < timeout < Inf) ||
+        throw(ArgumentError("configure_elabftw: connect_timeout and timeout must be positive and finite"))
+    (0 <= retry_base_delay < Inf && max_retries >= 0) ||
+        throw(ArgumentError("configure_elabftw: retry_base_delay and max_retries must not be negative"))
+
+    isempty(cache_dir) && throw(ArgumentError("configure_elabftw: cache_dir is empty"))
+    # Absolute, so that a later `cd` cannot point it at another folder. Created
+    # before anything is stored: a call that fails must change nothing.
+    dir = abspath(cache_dir)
+    mkpath(dir)
 
     _elabftw_config.url = checked_url
     _elabftw_config.api_key = key
-    _elabftw_config.cache_dir = cache_dir
+    _elabftw_config.cache_dir = dir
     _elabftw_config.max_retries = max_retries
     _elabftw_config.retry_base_delay = Float64(retry_base_delay)
     _elabftw_config.readonly = readonly
@@ -118,10 +133,7 @@ function configure_elabftw(;
     _elabftw_config.timeout = Float64(timeout)
     _elabftw_config.enabled = true
 
-    # Create cache directory
-    mkpath(cache_dir)
-
-    @info "eLabFTW configured" url=checked_url cache_dir=cache_dir readonly=readonly
+    @info "eLabFTW configured" url=checked_url cache_dir=dir readonly=readonly
 end
 
 """
@@ -170,6 +182,7 @@ function test_connection()
     url = "$(_elabftw_config.url)/api/v2/users/me"
     response = _elabftw_request(url)
     user = _json(response)
+    user isa AbstractDict || throw(ParseError("expected a user profile"))
     fullname = get(user, "fullname", "Unknown")
     email = get(user, "email", "")
     println("Connected to eLabFTW as $fullname ($email)")

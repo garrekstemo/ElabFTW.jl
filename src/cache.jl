@@ -41,6 +41,7 @@ function _download_upload(entity_type::String, id::Int, upload_id::Int, filename
 
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads/$upload_id?format=binary"
     response = _elabftw_request(url; accept="application/octet-stream")
+    _check_download(response)
     _atomic_write(cache_path, response.body)
     @info "Downloaded and cached" path=cache_path
     return cache_path
@@ -60,6 +61,7 @@ next to it in numbered folders; they are no longer used and can be deleted by
 hand.
 """
 function clear_elabftw_cache()
+    isempty(_elabftw_config.cache_dir) && return         # not configured yet
     root = _cache_root()
     if isdir(root)
         rm(root; recursive=true)
@@ -75,7 +77,7 @@ Get information about the eLabFTW cache.
 function elabftw_cache_info()
     cache_dir = _elabftw_config.cache_dir
     root = _cache_root()
-    if !isdir(root)
+    if isempty(cache_dir) || !isdir(root)
         return (files=0, size_mb=0.0, path=cache_dir)
     end
 
@@ -101,6 +103,8 @@ function _get_cache_path(entity_type::String, id::Int, upload_id::Int, filename:
     # extension rather than ".csv" (which falsely implies a CSV file).
     name = isempty(filename) ? "upload_$upload_id.bin" : _safe_filename(filename)
     server = replace(something(_elabftw_config.url, ""), r"^https?://"i => "")
-    server = replace(server, r"[^A-Za-z0-9.-]" => "_")
+    # The hash tells apart addresses that look the same once made safe for a path
+    server = replace(server, r"[^A-Za-z0-9.-]" => "_") * "-" *
+             bytes2hex(SHA.sha256(something(_elabftw_config.url, "")))[1:8]
     return joinpath(_cache_root(), server, entity_type, string(id), string(upload_id), name)
 end

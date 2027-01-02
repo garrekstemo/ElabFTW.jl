@@ -83,6 +83,9 @@ function create_compound(; name::AbstractString, overwrite_existing::Bool=false,
     url = "$(_elabftw_config.url)/api/v2/compounds"
     payload = Dict{String, Any}("name" => String(name))
     for (k, v) in kwargs
+        # With `action="duplicate"` the same request is a PubChem import, which
+        # overwrites compounds without the check below.
+        k === :action && throw(ArgumentError("create_compound: `action` is not a field; use import_compound"))
         payload[String(k)] = v
     end
     ids = sort!([k for k in keys(payload) if k in _COMPOUND_UNIQUE_KEYS && !isnothing(payload[k])])
@@ -96,7 +99,9 @@ function create_compound(; name::AbstractString, overwrite_existing::Bool=false,
                 "overwrite_existing=true if you really mean to overwrite it."))
         end
     end
-    response = _elabftw_post(url, payload)
+    # No automatic repetition: while waiting, somebody else may create the compound,
+    # and the repeated request would overwrite it
+    response = _elabftw_post(url, payload; retry=false)
     id = _parse_id_from_response(response)
     isempty(ids) || _warn_if_compound_upserted(id, "create_compound", join(ids, ", "),
         "name and the fields you sent, molecular weight reset to 0, and unset hazard flags cleared")
@@ -125,7 +130,9 @@ function _find_compound(key::String, value)
     for c in hits
         # A list row that leaves the column out says nothing about its value.
         row = haskey(c, key) ? c : get_compound(Int(c["id"]))
-        v = get(row, key, nothing)
+        haskey(row, key) || throw(ParseError("the server sent compound $(c["id"]) without its $key, " *
+            "so whether that $key is already taken is unknown; nothing was created"))
+        v = row[key]
         isnothing(v) || lowercase(strip(string(v))) != want || return row
     end
     return nothing
@@ -216,9 +223,8 @@ end
 # silently clear the flag. (Create takes booleans, so create_compound is fine.)
 function _compound_patch_value(key::String, v)
     startswith(key, "is_") || return v
-    v isa AbstractString && return v
-    v isa Bool && return v ? "on" : "off"
-    v isa Integer && v in (0, 1) && return v == 1 ? "on" : "off"
+    v in (true, "on", "1") && return "on"
+    v in (false, "off", "0") && return "off"
     throw(ArgumentError("update_compound: $key must be true/false or 1/0; got $(repr(v))"))
 end
 
@@ -257,6 +263,7 @@ function import_compound(;
     _check_enabled()
     isnothing(cas) == isnothing(cid) &&
         throw(ArgumentError("import_compound: specify exactly one of `cas` or `cid`"))
+    cid isa Bool && throw(ArgumentError("import_compound: `cid` must be a number"))
     isnothing(cas) || !isempty(strip(cas)) ||
         throw(ArgumentError("import_compound: `cas` is blank"))
     key, value = isnothing(cid) ? ("cas_number", String(strip(cas))) : ("pubchem_cid", Int(cid))
@@ -269,7 +276,9 @@ function import_compound(;
     end
     url = "$(_elabftw_config.url)/api/v2/compounds"
     payload = Dict{String, Any}("action" => "duplicate", (isnothing(cid) ? "cas" : "cid") => value)
-    response = _elabftw_post(url, payload)
+    # No automatic repetition: while waiting, somebody else may create the compound,
+    # and the repeated request would overwrite it
+    response = _elabftw_post(url, payload; retry=false)
     id = _parse_id_from_response(response)
     _warn_if_compound_upserted(id, "import_compound", key, "its fields now hold the PubChem data")
     return id

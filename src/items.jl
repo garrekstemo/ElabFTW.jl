@@ -26,7 +26,7 @@ id = create_item(title="MoS2 sample A", category=5)
 function create_item(;
     title::String,
     body::String = "",
-    content_type::Int = 2,
+    content_type::Union{Int, Nothing} = isempty(body) ? nothing : 2,
     category::Union{Int, Nothing} = nothing,
     metadata::Union{AbstractDict, AbstractString, Nothing} = nothing
 )

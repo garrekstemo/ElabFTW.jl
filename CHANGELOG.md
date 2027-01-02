@@ -8,6 +8,114 @@ and this project adheres to
 
 ## [Unreleased]
 
+### Changed (may need action)
+
+- `log_to_elab` leaves the tags alone if `tags` is not given. A rerun used to
+  remove all of them, including those from a template. With `tags`, the first run
+  from a template also ends with exactly those tags, like every later run.
+- `log_to_elab` replaces a changed attachment with the server's own "replace",
+  which archives the old version. It used to delete every attachment of that
+  name, including files added by hand.
+- `import_file` is documented as what it returns: the number of imported entries,
+  not an ID. Code that takes the result for an ID would change an unrelated entry.
+- An empty filter (`cat=Int[]`, `owner=Int[]`, `state=Int[]`) is an
+  `ArgumentError`. The server takes it for no filter and returns everything.
+- `log_to_elab` stops with an `ArgumentError` if it cannot find the running
+  script, for example after a `cd` before `using ElabFTW`. It used to create a
+  new experiment on every run.
+- `create_compound` refuses `action`, which turned the call into an import, and
+  compound flags given as text must be `"on"`, `"off"`, `"1"` or `"0"`. Any other
+  text used to clear the flag.
+- The folder for cached downloads has a new name per server, so files are
+  downloaded once more.
+
+### Fixed
+
+Writing to the wrong entry, or losing data:
+
+- `append_body` lets the server append. Text saved by somebody else between the
+  reading and the writing was lost.
+- A `.elab_id` file from version 0.4 or older does not name its server. The title
+  of the experiment is now checked before it is changed.
+- `log_to_elab` in a script started with a relative path, as in
+  `julia analyze.jl`, lost its `.elab_id` file after a `cd` and made a new
+  experiment on every run.
+- `log_to_elab` checks that `.elab_id` can be written before it creates an
+  experiment, and scripts of one folder that finish at the same time no longer
+  drop each other's entries from that file.
+- Merging metadata with a template: an answer without the metadata, or `nothing`
+  for the extra fields, could wipe the fields of the experiment.
+- Listings that change while they are read: entries were skipped if others were
+  added or deleted in between, and a batch kept entries that no longer matched.
+  The listing now starts again, and gives up with a `ParseError` after five
+  tries. This affects batch functions and the check for compounds that already
+  exist.
+- `create_container` could return the ID of a container made by somebody else at
+  the same moment.
+- `lock_experiment(id; locked=true)` and its relatives tell the server the wanted
+  state, so two scripts cannot undo each other.
+- `update_reaction` with an empty dictionary for `components` removed all
+  components.
+
+Files:
+
+- A login page, an empty answer, a part of the file or a JSON record was saved as
+  the downloaded file, and stayed in the cache. Exports are checked by their first
+  bytes.
+- `clear_elabftw_cache()` before `configure_elabftw` deleted a folder named
+  `elabftw-uploads` in the current folder. A relative `cache_dir` is now fixed
+  when it is set.
+- `pull_*_files` could overwrite a file that appeared during the download, took a
+  missing list of uploads for an empty one, accepted a cut-off download when the
+  server had no checksum, and failed on some names that occur twice.
+- Downloaded files cannot be named `.elab_id`. On Windows, names such as
+  `D:run.csv` (another drive) and `aux.csv` (a device) are changed.
+- An existing file keeps its permissions, and a write-protected one is no longer
+  replaced.
+
+Security:
+
+- `http://localhost:80@example.com` passed as a local address, so the API key
+  would have been sent to `example.com` unencrypted. Server addresses with a user
+  name, a query or a fragment are refused.
+- The API key is removed from all error messages, also if the server repeats it.
+
+Errors and smaller things:
+
+- A write answered with something else than JSON and status 200 (a login or
+  maintenance page) passed for a success. It is now a `ParseError` that says the
+  write may not have been applied.
+- Answers of an unexpected shape (`null`, a list instead of a record, rows
+  without an ID) led to a `KeyError`, `MethodError` or `OverflowError`, sometimes
+  after part of the work was done. They are now a `ParseError`.
+- A connection reset could surface as a `SystemError` without the warning that
+  the write may have been applied. It is now a `NetworkError`.
+- `transfer_*_owner` reported an error after a transfer that had worked.
+- `configure_elabftw` changes nothing if it fails.
+- `create_compound` and `import_compound` are not repeated after a 429: somebody
+  else may have created the compound during the wait, and the repeated request
+  would overwrite it.
+- A `.elab_id` that is a link to a shared file was replaced by a separate file,
+  and a write-protected one made every run of `log_to_elab` create a new
+  experiment.
+- `content_type` without `body` was ignored; `create_from_template` takes it too.
+- Functions for reactions no longer change the components they are given.
+- `elabftw_http` accepts a path that already has a query.
+- `form_fields` could return the values of the example row, and in tables with
+  merged cells the value of another key.
+- `post_instance_action("test"; action="email", ...)` sent the email. Giving the
+  action twice is now an error.
+- `reaction_exact` together with a SMARTS pattern has no effect on the server and
+  is now an error.
+
+### Tests
+
+- The test suite is rewritten. Every function that talks to the server is listed
+  with the exact requests it sends (`test/endpoints.jl`) and checked against the
+  published API, read-only mode, server errors and unusable answers. Other tests
+  cover broken connections, `log_to_elab` interrupted at every step, and files on
+  disk. Tests that only exercised the mock server are gone.
+
 ## [0.5.0] - 2027-01-02
 
 Fixes downloads that could delete a folder, and follows a pass over the whole

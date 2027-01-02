@@ -79,7 +79,6 @@ end
 function _batch_update(entity_type::String, query, tags, scope::Int, new_body, append_body,
                        content_type::Int)
     _check_enabled()
-    _check_batch_filter(query, tags)
     isnothing(new_body) == isnothing(append_body) &&
         throw(ArgumentError("Must specify exactly one of: new_body, append_body"))
     matches = _batch_matches(entity_type, query, tags, scope)
@@ -90,14 +89,10 @@ function _batch_update(entity_type::String, query, tags, scope::Int, new_body, a
         if isnothing(append_body)
             _update_entity(entity_type, id; body=new_body, content_type=content_type)
         else
-            full = _get_entity(entity_type, id)
-            # `body` is nullable in the API: present-but-null reads as
-            # `nothing`, which get's default does not protect against.
-            current = something(get(full, "body", nothing), "")
-            # Keep the entry's own body type. Most entries written in the web
-            # editor are HTML; marking them as Markdown would garble them.
-            _update_entity(entity_type, id; body=current * append_body,
-                           content_type=get(full, "content_type", nothing))
+            # The server appends. Reading the body and sending it back would undo
+            # whatever someone else saves in between. The body type is left alone.
+            _elabftw_patch("$(_elabftw_config.url)/api/v2/$entity_type/$id",
+                           Dict{String, Any}("bodyappend" => append_body))
         end
     end
 end

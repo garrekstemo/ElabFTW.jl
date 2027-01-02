@@ -57,6 +57,7 @@ module ElabFTW
 
 using HTTP, JSON, Dates
 import SHA
+using FileWatching.Pidfile: mkpidlock
 
 # Infrastructure (must be loaded first)
 include("errors.jl")
@@ -223,6 +224,7 @@ export log_to_elab, tags_from_sample
 
 # Auto-configure from environment variables
 function __init__()
+    _PROGRAM[] = (Base.PROGRAM_FILE, abspath(Base.PROGRAM_FILE))
     url = get(ENV, "ELABFTW_URL", nothing)
     key = get(ENV, "ELABFTW_API_KEY", nothing)
     if !isnothing(url) && !isnothing(key) && !isempty(url) && !isempty(key)
