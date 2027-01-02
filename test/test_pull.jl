@@ -170,6 +170,15 @@
             @test with_hook(() -> caught(() -> list(dest)), bad) isa ParseError && readdir(dest) == ["x.csv"]
         end
         @test only(list(dest).files).filesize === nothing
+        # The instrument writes a file of that name while the download is running
+        dest = mktempdir(); set(up(1, "x.csv", good))
+        meanwhile(m, r, req) = (query(req, "format", "") == "binary" && write(joinpath(dest, "x.csv"), "new data"); nothing)
+        @test with_hook(() -> caught(() -> list(dest)), meanwhile) isa ChecksumError
+        @test readdir(dest) == ["x.csv"] && read(joinpath(dest, "x.csv"), String) == "new data"
+        # Files of an item
+        item = create_item(title="sample"); f = joinpath(mktempdir(), "i.csv"); write(f, "item data")
+        upload_to_item(item, f)
+        @test read(only(pull_item_files(item, mktempdir(); fields=false).files).path, String) == "item data"
         # One bad file among good ones stops the pull; a second run finishes it
         dest = mktempdir()
         set(up(1, "a.csv", "a"), up(2, "b.csv", "b"; hash="0"^64), up(3, "c.csv", "c"))

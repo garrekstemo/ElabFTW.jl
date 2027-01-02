@@ -67,6 +67,11 @@
             @test islink(joinpath(dir, ".elab_id")) && JSON.parsefile(shared)["id"] == id
             @test log_to_elab(title="N") == id
         end
+        # Read-only mode sends nothing and leaves no file behind
+        as_script() do dir
+            @test isempty(requests_during(() -> @test(caught(() -> with_config(() -> log_to_elab(title="N"); readonly=true)) isa ReadOnlyError)))
+            @test readdir(dir) == ["script.jl"]
+        end
         # Another script that holds the lock is waited for
         as_script() do dir
             lock = ElabFTW.mkpidlock(joinpath(dir, ".elab_id.lock"))

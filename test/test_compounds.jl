@@ -35,6 +35,13 @@
         @test with_hook(() -> caught(f), limited) isa RateLimitError && posts == 1
     end
 
+    # Identifiers other than the CAS number, and a clash in only one of two
+    other = create_compound(name="other", pubchem_cid=4321)
+    for ids in ((pubchem_cid=4321,), (cas_number="9-9-9", pubchem_cid=4321))
+        reqs = requests_during(() -> @test(caught(() -> create_compound(; name="x", ids...)) isa ArgumentError))
+        @test isempty(writes(reqs)) && get_compound(other)["name"] == "other"
+    end
+
     # No identifier, or an empty one: nothing to look up
     for kw in ((;), (cas_number=nothing,), (smiles="CO",), (cas_number="",))
         reqs = requests_during(() -> push!(others, create_compound(; name="plain", kw...)))

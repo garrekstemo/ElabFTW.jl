@@ -116,13 +116,6 @@ function _list_entity_uploads(entity_type::String, id::Int;
     return _json(response)
 end
 
-function _get_entity_upload(entity_type::String, id::Int, upload_id::Int)
-    _check_enabled()
-    url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads/$upload_id"
-    response = _elabftw_request(url)
-    return _json(response)
-end
-
 function _update_entity_upload(entity_type::String, id::Int, upload_id::Int;
     real_name::Union{String, Nothing}=nothing,
     comment::Union{String, Nothing}=nothing,

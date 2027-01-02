@@ -162,6 +162,13 @@
         end
     end
 
+    @testset "A write answered by a web page or plain text was not applied" begin
+        for f in (() -> tag_experiment(7, "t"), () -> update_experiment(7; title="x"), () -> delete_item(7)),
+            text in ("<html>log in</html>", "503 Service Unavailable")
+            @test first(with_answers(f, (_, _) -> HTTP.Response(200, text))) isa ParseError
+        end
+    end
+
     @testset "A POST that got an empty 200 was not applied" begin
         for f in (() -> tag_experiment(7, "t"), () -> link_items(7, 8), () -> add_favorite_tag("t"))
             for answer in (HTTP.Response(200, ""), HTTP.Response(200, "\n"), HTTP.Response(204, ""))

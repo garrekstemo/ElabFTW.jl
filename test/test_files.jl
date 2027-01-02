@@ -95,6 +95,9 @@
                 () -> download_storage_unit_hazards(7, old), () -> download_reaction_preview(:items, 1, 2, old))
             @test with_hook(() -> caught(f), (_, _, _) -> answer) isa ParseError
         end
+        for answer in (HTTP.Response(200, ""), HTTP.Response(200, ["Content-Type" => "application/json"], "{}"))
+            @test with_hook(() -> caught(() -> download_export(:items, 1, old; format="csv")), (_, _, _) -> answer) isa ParseError
+        end
         @test with_hook(() -> caught(() -> download_export(:items, 1, old; format="json")), (_, _, _) -> HTTP.Response(200, "Down")) isa ParseError
         @test read(old, String) == "good"
         @test JSON.parse(String(with_hook(() -> create_export(:items, 1; format="json"), (_, _, _) -> reply(Dict("id" => 1))))) == Dict("id" => 1)
