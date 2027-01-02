@@ -67,7 +67,7 @@ end
 # One way to write each address: a marker file made with "https://Lab.example:443" is
 # also the one of "https://lab.example". The path keeps its case.
 function _plain_url(u::AbstractString)
-    u = replace(String(u), r"^https?://[^/]+"i => lowercase)
+    u = replace(String(rstrip(u, '/')), r"^https?://[^/]+"i => lowercase)
     return replace(u, r"^(https://[^/]+):443(?=/|$)" => s"\1", r"^(http://[^/]+):80(?=/|$)" => s"\1")
 end
 

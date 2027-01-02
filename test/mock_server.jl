@@ -60,9 +60,9 @@ end
 
 # Files as the server makes them, and the shortest contents that pass for complete ones
 named(body; type="application/octet-stream") =
-    HTTP.Response(200, ["Content-Type" => type, "Content-Disposition" => "inline; filename=\"f\""], body)
-const WHOLE = Dict("pdf" => "%PDF-1.7\n%%EOF\n", "png" => b"\x89PNG....IEND\xaeB`\x82", "zip" => b"PK\x03\x04..PK\x05\x06......",
-    "html" => "<!DOCTYPE HTML>\n<html><script type='application/ld+json'>{}</script></html>\n")
+    HTTP.Response(200, ["Content-Type" => type, "Content-Disposition" => "inline; filename=\"f\""], body isa String ? body : copy(body))
+const WHOLE = Dict("pdf" => "%PDF-1.7\n%%EOF\n", "png" => b"\x89PNG....IEND\xaeB`\x82", "zip" => vcat(b"PK\x03\x04..PK\x05\x06", zeros(UInt8, 18)),
+    "svg" => "<svg><path/></svg>\n", "html" => "<!DOCTYPE HTML>\n<html><script type='application/ld+json'>{}</script></html>\n")
 reply(data; status=200) = HTTP.Response(status, ["Content-Type" => "application/json"], JSON.json(data))
 created(path) = HTTP.Response(201, ["Location" => "/api/v2/$path"], "")
 not_found() = HTTP.Response(404, "Not Found")

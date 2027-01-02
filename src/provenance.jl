@@ -117,9 +117,9 @@ function _check_attachments(filepaths::Vector{String})
     for f in filepaths
         isfile(f) || throw(ArgumentError("log_to_elab: attachment not found: $f"))
         try
-            close(open(f))
+            open(SHA.sha256, f)                 # reads all of it, also from a failing drive
         catch e
-            e isa SystemError || rethrow()
+            e isa Union{SystemError, Base.IOError} || rethrow()
             throw(ArgumentError("log_to_elab: attachment cannot be read: $f"))
         end
     end
@@ -134,9 +134,9 @@ Replace attachments by filename. A file the entry already holds unchanged is
 left alone. Otherwise the new file replaces the newest one of that name, which the
 server archives. Nothing is deleted, and other files of the same name, such as one
 added by hand, are not touched: files uploaded here have their name as comment.
-With `from_template`, a file without that comment is the template's, and is replaced.
+With `from_template`, for an entry just made from one, a file without that comment is the template's, and is replaced.
 """
-function _replace_attachments(experiment_id::Int, filepaths::Vector{String}; from_template::Bool)
+function _replace_attachments(experiment_id::Int, filepaths::Vector{String}; from_template::Bool=false)
     isempty(filepaths) && return
     existing = filter(u -> get(u, "state", 1) == 1, _records(_list_entity_uploads("experiments", experiment_id)))
     for filepath in filepaths
@@ -321,7 +321,7 @@ function log_to_elab(;
         # The entry may hold tags and attachments already, from an earlier run or
         # from the template. Both cases go the same way, so that the first run and
         # the next ones end in the same state.
-        _replace_attachments(id, attachments; from_template=!isnothing(template))
+        _replace_attachments(id, attachments; from_template=created)
         isnothing(tags) || _sync_tags(id, tags)
     end
 

@@ -16,7 +16,7 @@
 
             # The same server, written differently
             port = mock.port
-            for url in ("HTTP://127.0.0.1:$port", "http://127.0.0.1:$port")
+            for url in ("HTTP://127.0.0.1:$port", "http://127.0.0.1:$port/")
                 write(marker, JSON.json(Dict("entries" => [Dict("id" => a, "title" => "A", "url" => url)])))
                 @test log_to_elab(title="A") == a
             end
@@ -137,7 +137,7 @@
                 @test isempty(reqs)
             end
             chmod(f, 0o000)                                                # the script may not read it
-            @test isempty(requests_during(() -> @test(caught(() -> log_to_elab(title="C", attachments=[f])) isa ArgumentError)))
+            isnothing(caught(() -> read(f))) || @test isempty(requests_during(() -> @test(caught(() -> log_to_elab(title="C", attachments=[f])) isa ArgumentError)))
             chmod(f, 0o600)
             # A proxy that only queues the request: its job number is no experiment
             queued = (_, _, _) -> HTTP.Response(202, ["Location" => "/jobs/42"], "")
@@ -212,6 +212,10 @@
                 id = run()
                 @test tag_names(id) == want && files(id) == ["cal.csv" => "new"]
                 @test run() == id && tag_names(id) == want && files(id) == ["cal.csv" => "new"]
+                # A file added by hand later is not the template's
+                upload_to_experiment(id, put(mktempdir(), "fit.csv", "by hand"))
+                log_to_elab(title=title, template=full, attachments=[put(dir, "fit.csv", "script")])
+                @test issubset(["fit.csv" => "by hand", "fit.csv" => "script"], files(id))
             end
         end
         # PHP writes an empty object as a list

@@ -69,6 +69,13 @@
         @test [x.name => x.value for x in form_fields(down, ["t", "tRef", "tAir", "tOther"])] ==
               ["t" => "25", "tAir" => "25", "tOther" => "30", "tRef" => "25"]
 
+        # Merged in both directions; "0" means down to the end of the table
+        both = "<table><tr><td colspan=\"2\">Sample</td><td>25</td><td rowspan=\"2\">Check probe</td></tr>" *
+               "<tr><td>Reference</td><td>tRef</td><td>30</td></tr></table>"
+        @test only(form_fields(both, ["tRef"])).value == "30"
+        group = "<table><tr><td rowspan=\"0\">Laser</td><td>w</td><td>355 nm</td></tr><tr><td>p</td><td>15 mW</td><td>n</td></tr></table>"
+        @test [x.value for x in form_fields(group, ["w", "p"])] == ["15 mW", "355 nm"]
+
         sideways = """
         <table><tr><td>項目</td><td>形状・サイズ / shape-size</td><td>測定元素・軌道 /Element-orbital</td><td>氏名 / Name</td></tr>
         <tr><td>metadata_key</td><td>shapeAndSize</td><td>elementOrbital</td><td>userName</td></tr>

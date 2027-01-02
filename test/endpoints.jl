@@ -317,7 +317,7 @@ function canned_answer(method, target)
     occursin("=elnhtml", target) && return HTTP.Response(200, ["Content-Type" => "text/html; charset=UTF-8"], WHOLE["html"])
     occursin("/reactions/", target) && occursin("format=", target) && return HTTP.Response(200, ["Content-Type" => "image/png"], WHOLE["png"])
     occursin("format=", target) && return named(occursin("pdf", target) ? WHOLE["pdf"] :
-        occursin("png", target) ? WHOLE["png"] : occursin(r"=(eln|zip)", target) ? WHOLE["zip"] : "the file")
+        occursin("png", target) ? WHOLE["png"] : occursin(r"=(eln|zip)", target) ? WHOLE["zip"] : occursin("svg", target) ? WHOLE["svg"] : "the file")
     # Endings of listings; everything else is a single record
     one = occursin(r"/(\d+|me|info)$", path) && !occursin(r"/events/\d+$", path) || method == "PATCH"
     # create_container compares the listings before and after its POST

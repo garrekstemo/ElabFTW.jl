@@ -171,6 +171,13 @@
         foreach(delete_experiment, ids)
     end
 
+    @testset "A request that is only queued has no result" begin
+        queued = (_, _, _) -> HTTP.Response(202, ["Location" => "/api/v2/jobs/42"], "[]")
+        for f in (get_it, update_it, () -> delete_experiment(id), () -> create_experiment(title="x"), () -> tag_experiment(id, "x"))
+            @test with_hook(() -> caught(f), queued) isa ParseError
+        end
+    end
+
     @testset "The ID of a new entry is read or refused, never guessed" begin
         parse_id(loc, body="") = ElabFTW._parse_id_from_response(
             HTTP.Response(201, isnothing(loc) ? [] : ["Location" => loc], body))
@@ -179,7 +186,7 @@
         end
         @test parse_id(nothing, "{\"id\": 42}") == parse_id(nothing, "{\"id\": \"42\"}") == 42
         for loc in ("/api/v2/items/", "/api/v2/items/4x", "/api/v2/items/x42", "/api/v2/items/42/tags", "42", "/jobs/42",
-                    "https://x.org/queue/42", "/api/v2/items/" * "9"^30)
+                    "https://x.org/queue/42", "/jobs/42?for=/api/v2/items/42", "/api/v2/items/" * "9"^30)
             @test_throws ParseError parse_id(loc)
         end
         for body in ("", "{}", "[]", "[42]", "{\"id\": null}", "{\"id\": \"x\"}", "{\"id\": 4.5}", "{\"id\": true}", "<html>")

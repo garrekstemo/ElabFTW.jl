@@ -90,30 +90,27 @@ function _table_rows(body::AbstractString; merged::Bool=false)
     tables = Vector{Vector{String}}[]
     for t in eachmatch(r"<table\b.*?</table>"si, body)
         rows = Vector{String}[]
-        above = Dict{Int, Tuple{String, Int}}()     # column => text and number of rows still to fill
+        # Column => cell and number of rows still to fill. A cell is its text and whether
+        # it only continues the one to its left.
+        above = Dict{Int, Tuple{Tuple{String, Bool}, Int}}()
         for r in eachmatch(r"<tr\b.*?</tr>"si, t.match)
-            row = String[]
-            function fill_from_above!()
-                while haskey(above, length(row) + 1)
-                    j = length(row) + 1
-                    text, n = pop!(above, j)
-                    push!(row, text)
-                    n > 1 && (below[j] = (text, n - 1))
-                end
+            row = Tuple{String, Bool}[]
+            below = empty(above)
+            place!(cell, n) = (push!(row, cell); n > 1 && (below[length(row)] = (cell, n - 1)))
+            fill_from_above!() = while haskey(above, length(row) + 1)
+                place!(pop!(above, length(row) + 1)...)
             end
-            below = Dict{Int, Tuple{String, Int}}()
             for c in eachmatch(r"<t[dh]\b[^>]*>(.*?)</t[dh]>"si, r.match)
                 text = String(_cell_text(c.captures[1]))
-                for _ in 1:(merged ? span(c.match, "col") : 1)
+                down = span(c.match, "row")
+                for k in 1:max(1, span(c.match, "col"))
                     fill_from_above!()
-                    push!(row, text)
-                    n = span(c.match, "row")
-                    n > 1 && (below[length(row)] = (text, n - 1))
+                    place!((text, k > 1), down == 0 ? typemax(Int) : down)      # 0: to the end of the table
                 end
             end
             fill_from_above!()
             above = below
-            push!(rows, row)
+            push!(rows, [text for (text, continued) in row if merged || !continued])
         end
         push!(tables, rows)
     end

@@ -27,8 +27,8 @@ and this project adheres to
   compound flags given as text must be `"on"`, `"off"`, `"1"` or `"0"`. Any other
   text used to clear the flag.
 - `log_to_elab` no longer replaces an attachment that was added by hand and has the
-  name of a new one. Both are kept. Files that come from the `template` are still
-  replaced.
+  name of a new one. Both are kept. Only when it makes the
+  entry does it replace files that come from the `template`.
 - A `.elab_id` file that lists two experiments for the same title and server, as
   after merging two folders, is an error. The first one used to be changed.
 - The folder for cached downloads has a new name per server, so files are

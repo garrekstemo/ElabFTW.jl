@@ -105,16 +105,20 @@
             @test with_hook(() -> caught(f), text) isa ParseError
         end
         # A file that lacks its end is refused, a complete one is saved
-        for (format, whole) in ("pdf" => "pdf", "pdfa" => "pdf", "qrpdf" => "pdf", "qrpng" => "png", "eln" => "zip", "zip" => "zip", "zipa" => "zip", "elnhtml" => "html")
+        for (format, whole) in ("pdf" => "pdf", "pdfa" => "pdf", "qrpdf" => "pdf", "qrpng" => "png", "qrsvg" => "svg", "eln" => "zip", "zip" => "zip", "zipa" => "zip", "elnhtml" => "html")
             body = WHOLE[whole]
             get_export(bytes) = with_hook(() -> caught(() -> download_export(:items, 1, old; format=format)),
                 (_, _, _) -> format == "elnhtml" ? HTTP.Response(200, ["Content-Type" => "text/html"], bytes) : named(bytes))
             write(old, "good")
-            @test get_export(body[1:end÷2]) isa ParseError && read(old, String) == "good"
+            for n in (length(body) ÷ 2, length(body) - 4)
+                @test get_export(body[1:n]) isa ParseError && read(old, String) == "good"
+            end
             @test isnothing(get_export(body)) && read(old) == Vector{UInt8}(body)
         end
         write(old, "good")
         @test read(old, String) == "good"
+        # A zip file may end in a comment
+        @test ElabFTW._is_whole("zip", vcat(WHOLE["zip"][1:end-2], [0x02, 0x00], b"hi"))
         @test JSON.parse(String(with_hook(() -> create_export(:items, 1; format="json"), (_, _, _) -> reply(Dict("id" => 1))))) == Dict("id" => 1)
         report = (_, _, _) -> HTTP.Response(200, ["Content-Type" => "text/html", "Content-Disposition" => "attachment; filename=r.html"], html)
         @test caught(() -> with_hook(() -> download_experiment_upload(id, up; filename="r.html"), page)) isa ParseError
