@@ -45,8 +45,6 @@ function _patch_action(
     action::String;
     passphrase::Union{String, Nothing}=nothing,
     meaning::Union{Int, Nothing}=nothing,
-    userid::Union{Int, Nothing}=nothing,
-    team::Union{Int, Nothing}=nothing,
 )
     _check_enabled()
     etype = String(entity_type)
@@ -54,8 +52,6 @@ function _patch_action(
     payload = Dict{String, Any}("action" => action)
     isnothing(passphrase) || (payload["passphrase"] = passphrase)
     isnothing(meaning) || (payload["meaning"] = meaning)
-    isnothing(userid) || (payload["userid"] = userid)
-    isnothing(team) || (payload["team"] = team)
     response = _elabftw_patch(url, payload)
     return _json(response)
 end

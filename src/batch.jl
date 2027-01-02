@@ -79,7 +79,6 @@ end
 function _batch_update(entity_type::String, query, tags, scope::Int, new_body, append_body,
                        content_type::Int)
     _check_enabled()
-    _check_batch_filter(query, tags)
     isnothing(new_body) == isnothing(append_body) &&
         throw(ArgumentError("Must specify exactly one of: new_body, append_body"))
     matches = _batch_matches(entity_type, query, tags, scope)

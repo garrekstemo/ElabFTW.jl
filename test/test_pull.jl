@@ -165,6 +165,10 @@
         set(up(1, "y.csv", good; hash=nothing, filesize=100))
         @test caught(() -> list(dest)) isa ChecksumError && readdir(dest) == ["x.csv"]
         set(up(1, "y.csv", good; hash=nothing, filesize=nothing))
+        for page in (HTTP.Response(200, ["Content-Type" => "text/html"], "<html>log in</html>"), HTTP.Response(206, "half"))
+            bad = (m, r, req) -> query(req, "format", "") == "binary" ? page : nothing
+            @test with_hook(() -> caught(() -> list(dest)), bad) isa ParseError && readdir(dest) == ["x.csv"]
+        end
         @test only(list(dest).files).filesize === nothing
         # One bad file among good ones stops the pull; a second run finishes it
         dest = mktempdir()

@@ -16,7 +16,9 @@ function _elab_id_path()
     # Going on without the marker would create a new experiment on every run
     isfile(full) || throw(ArgumentError("log_to_elab: cannot find the running script $prog, next to " *
         "which the experiment's ID is kept. Load ElabFTW before changing the folder with `cd`."))
-    return joinpath(dirname(full), ".elab_id")
+    path = joinpath(dirname(full), ".elab_id")
+    # Writing replaces the file, so a link to a shared marker has to be followed first
+    return islink(path) && isfile(path) ? realpath(path) : path
 end
 
 # The marker file holds one entry per title, so several scripts (or several
@@ -63,7 +65,9 @@ function _check_marker_writable()
     isnothing(path) && return nothing
     probe = tempname(dirname(path); cleanup=false)
     # A link to a file that is not there: the drive with the marker is away
-    ok = !isdir(path) && !(islink(path) && !isfile(path)) && try
+    away = islink(path) && !isfile(path)
+    protected = isfile(path) && filemode(path) & 0o222 == 0
+    ok = !isdir(path) && !away && !protected && try
         touch(probe)
         true
     catch

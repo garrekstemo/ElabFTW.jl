@@ -132,9 +132,10 @@ function _run_with_retry(do_request, method::String, url::String; retry::Bool=tr
         if status < 300
             # A login or maintenance page with status 200 would otherwise pass
             # for a write that went through.
-            # The server answers every POST with 201 (created); 200 and nothing else
-            # comes from something in between.
-            method == "POST" && status == 200 && isempty(response.body) && throw(ParseError(
+            # The server answers a POST with 201 (created), a Location or a record;
+            # nothing at all comes from something in between.
+            method == "POST" && status != 201 && isempty(strip(_safe_body(response))) &&
+                isempty(HTTP.header(response, "Location", "")) && throw(ParseError(
                 "the POST to $url got an empty answer; it may not have been applied"))
             method == "GET" || _is_json_or_empty(response) || throw(ParseError(
                 "the $method to $url was answered with something else than JSON, such as a web page; " *

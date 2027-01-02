@@ -143,6 +143,9 @@ const ENDPOINTS = Pair[
     (() -> create_from_template(5; title="T", tags=["a"])) =>
         ["POST /experiments" => Dict("template" => 5), "PATCH /experiments/99" => Dict("title" => "T"),
          "POST /experiments/99/tags" => Dict("tag" => "a")],
+    (() -> create_from_template(5; body="B", tags=["a"])) =>
+        ["POST /experiments" => Dict("template" => 5), "PATCH /experiments/99" => Dict("body" => "B", "content_type" => 2),
+         "POST /experiments/99/tags" => Dict("tag" => "a")],
     (() -> download_elabftw_file(7, 9)) => ["GET /items/7/uploads/9?format=binary"],
     (() -> log_to_elab(title="T", body="B", tags=["a"], attachments=[ANY_FILE])) =>
         ["POST /experiments" => Dict("title" => "T", "body" => "B", "content_type" => 2),

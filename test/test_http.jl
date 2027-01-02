@@ -33,7 +33,15 @@
             exp = create_experiment(title="retry"); path = tempname(); write(path, "0123456789")
             with_failures(() -> upload_to_experiment(exp, path), (m, r) -> "uploads" in r, 429, 429)
             @test read(download_experiment_upload(exp, list_experiment_uploads(exp)[1]["id"]), String) == "0123456789"
+            for (send, name) in ((() -> upload_to_experiment(exp, path; group_id=3), "uploads"), (() -> import_file(path), "import"))
+                sizes = Int[]
+                caught(() -> with_hook(send, (m, r, req) -> name in r && m == "POST" ?
+                    (push!(sizes, length(req.body)); HTTP.Response(429, ["Retry-After" => "0"], "")) : nothing))
+                @test length(sizes) == 3 && allequal(sizes) && sizes[1] > 10
+            end
             # 429 means the request was not processed, so a write is repeated too
+            create_it() = with_failures(() -> create_experiment(title="x"), (m, r) -> m == "POST", 429, 429)
+            @test length(requests_during(create_it)) == 3
             @test tries(update_it, 429, 429) == 3
             @test get_it()["title"] == "changed"
             e = with_failures(() -> caught(get_it), this, 429, 429, 429; headers=["Retry-After" => "0"])
@@ -115,6 +123,11 @@
     @testset "An error message never contains the key" begin
         echo = (method, rest, req) -> HTTP.Response(400, "got Authorization: " * HTTP.header(req, "Authorization"))
         @test sprint(showerror, with_hook(() -> caught(get_it), echo)) |> t -> occursin("***", t) && !occursin(cfg.api_key, t)
+        for answer in (key -> HTTP.Response(302, ["Location" => "https://login.example/?k=" * key], ""),
+                       key -> HTTP.Response(200, "got " * key), key -> HTTP.Response(500, "got " * key))
+            e = with_config(() -> with_hook(() -> caught(update_it), (_, _, _) -> answer(cfg.api_key)); max_retries=0)
+            @test e isa ElabFTWError && !occursin(cfg.api_key, sprint(showerror, e) * sprint(show, e))
+        end
         # Logging an error prints its cause as well
         leak = ElabFTW._network_error(ErrorException("Authorization: " * cfg.api_key), "GET")
         @test !occursin(cfg.api_key, sprint(show, leak)) && !occursin(cfg.api_key, sprint(showerror, leak))

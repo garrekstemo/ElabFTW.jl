@@ -49,14 +49,13 @@ function _check_reaction_components(fname::String, components)
         throw(ArgumentError("$fname: components must be a list, got $(typeof(components))"))
     out = Any[]
     for c in components
+        c isa Union{NamedTuple, AbstractDict} ||
+            throw(ArgumentError("$fname: a component must be a Dict or NamedTuple, got $(typeof(c))"))
         role = c isa NamedTuple ? get(c, :role, nothing) : get(c, "role", get(c, :role, nothing))
         isnothing(role) || _check_reaction_role(fname, role)
         # A copy: a basis added to the caller's own component would be wrong as
         # soon as they change its unit and send it again.
-        if c isa Union{NamedTuple, AbstractDict}
-            c = _infer_reaction_basis!(Dict{String, Any}(String(k) => v for (k, v) in pairs(c)))
-        end
-        push!(out, c)
+        push!(out, _infer_reaction_basis!(Dict{String, Any}(String(k) => v for (k, v) in pairs(c))))
     end
     return out
 end

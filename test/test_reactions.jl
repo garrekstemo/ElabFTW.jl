@@ -13,6 +13,7 @@
     end
     @test_throws ArgumentError reaction_component(role="oxidant", name="H2O2")
     @test_throws ArgumentError reaction_component(role=:Reactant, name="x")
+    @test caught(() -> create_reaction(:items, 7; title="R", components=["water"])) isa ArgumentError
 end
 
 # The server takes a missing basis for "mass" and then refuses any other unit.

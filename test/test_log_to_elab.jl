@@ -54,6 +54,30 @@
             @test isempty(requests_during(() -> @test(caught(() -> log_to_elab(title="N")) isa ArgumentError)))
         end
         as_script() do dir
+            log_to_elab(title="first")
+            chmod(joinpath(dir, ".elab_id"), 0o400)
+            @test isempty(requests_during(() -> @test(caught(() -> log_to_elab(title="N")) isa ArgumentError)))
+        end
+        # A link to a marker on a shared drive stays a link, and the shared file is written
+        as_script() do dir
+            shared = joinpath(mktempdir(), "marker")
+            write(shared, JSON.json(Dict("entries" => [])))
+            symlink(shared, joinpath(dir, ".elab_id"))
+            id = log_to_elab(title="N")
+            @test islink(joinpath(dir, ".elab_id")) && JSON.parsefile(shared)["id"] == id
+            @test log_to_elab(title="N") == id
+        end
+        # Another script that holds the lock is waited for
+        as_script() do dir
+            lock = ElabFTW.mkpidlock(joinpath(dir, ".elab_id.lock"))
+            writing = @async ElabFTW._write_elab_id(5, "N")
+            sleep(0.3)
+            @test !istaskdone(writing) && !isfile(joinpath(dir, ".elab_id"))
+            close(lock)
+            wait(writing)
+            @test ElabFTW._read_elab_id("N") == 5
+        end
+        as_script() do dir
             chmod(dir, 0o555)
             if !isnothing(caught(() -> touch(joinpath(dir, "probe"))))         # root can write anyway
                 @test isempty(requests_during(() -> @test(caught(() -> log_to_elab(title="N")) isa ArgumentError)))

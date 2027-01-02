@@ -95,6 +95,9 @@ Errors and smaller things:
 - `create_compound` and `import_compound` are not repeated after a 429: somebody
   else may have created the compound during the wait, and the repeated request
   would overwrite it.
+- A `.elab_id` that is a link to a shared file was replaced by a separate file,
+  and a write-protected one made every run of `log_to_elab` create a new
+  experiment.
 - `content_type` without `body` was ignored; `create_from_template` takes it too.
 - Functions for reactions no longer change the components they are given.
 - `elabftw_http` accepts a path that already has a query.
