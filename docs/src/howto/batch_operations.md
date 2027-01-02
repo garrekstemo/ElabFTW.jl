@@ -68,7 +68,7 @@ See [Tagging Conventions](tagging_conventions.md) for guidance on keeping tag na
 `update_experiments` and `update_items` each accept one of two body kwargs:
 
 - `new_body=...` — overwrite the existing body.
-- `append_body=...` — fetch the current body and append the string.
+- `append_body=...` — add the string to the end of the existing body.
 
 Exactly one must be supplied. Appended text keeps the entry's body type, so write HTML for entries made in the web editor. Appending is usually what you want for retroactive notes:
 
@@ -81,7 +81,7 @@ update_experiments(
 # Done
 ```
 
-Append is implemented as read-then-write per entity, so it costs two HTTP calls per match — fine for dozens, slow for thousands. Use `new_body` when you want every entry set to the same canned footer (one call per entity).
+The server does the appending, so text that somebody else saves at the same moment is kept.
 
 The same kwargs work on items:
 

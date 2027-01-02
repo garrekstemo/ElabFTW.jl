@@ -28,7 +28,7 @@ id = log_to_elab(
 )
 ```
 
-Run the script ten times — you still have one experiment, and its body, tags, and uploads reflect the most recent run. Attachments are matched by filename: changed files replace their predecessors, unchanged ones are left alone. The new file is uploaded before the old one is deleted.
+Run the script ten times — you still have one experiment, and its body, tags, and uploads reflect the most recent run. Attachments are matched by filename: changed files replace their predecessors, unchanged ones are left alone. The server archives the old version, so nothing is lost. Tags are reset to the ones you pass; leave `tags` out to keep the ones that are there.
 
 `log_to_elab` detects re-runs by matching the `title` against the `.elab_id` file. Changing the title mid-project will create a second experiment; pick a title you're happy with before the first run. One `.elab_id` file can hold several titles, so scripts in the same folder don't get in each other's way.
 

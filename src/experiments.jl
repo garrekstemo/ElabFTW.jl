@@ -22,7 +22,7 @@ id = create_experiment(title="Run 3", body="<h1>Results</h1>", content_type=1)  
 function create_experiment(;
     title::String,
     body::String = "",
-    content_type::Int = 2,
+    content_type::Union{Int, Nothing} = isempty(body) ? nothing : 2,
     category::Union{Int, Nothing} = nothing,
     metadata::Union{AbstractDict, AbstractString, Nothing} = nothing
 )
@@ -31,7 +31,7 @@ function create_experiment(;
 end
 
 """
-    create_from_template(template_id; title, body, tags) -> Int
+    create_from_template(template_id; title, body, content_type, tags) -> Int
 
 Create a new experiment from an eLabFTW experiment template. Returns the experiment ID.
 
@@ -41,6 +41,7 @@ Optionally override the title and body from the template, and add tags.
 - `template_id::Int` — Template ID in eLabFTW
 - `title::String` — Override template title (optional)
 - `body::String` — Override template body (optional)
+- `content_type::Int` — Type of `body`: `2` = Markdown (default), `1` = HTML
 - `tags::Vector{String}` — Tags to add to the new experiment
 
 # Example
@@ -51,12 +52,13 @@ id = create_from_template(42; title="FTIR: NH4SCN run 3", tags=["ftir", "nh4scn"
 function create_from_template(template_id::Int;
     title::Union{String, Nothing} = nothing,
     body::Union{String, Nothing} = nothing,
+    content_type::Union{Int, Nothing} = isnothing(body) ? nothing : 2,
     tags::Vector{String} = String[]
 )
     id = _create_entity("experiments"; template=template_id)
 
-    if !isnothing(title) || !isnothing(body)
-        update_experiment(id; title=title, body=body)
+    if !all(isnothing, (title, body, content_type))
+        update_experiment(id; title=title, body=body, content_type=content_type)
     end
 
     for tag in tags

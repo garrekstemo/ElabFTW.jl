@@ -110,7 +110,7 @@ function _list_entity_uploads(entity_type::String, id::Int;
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads"
     if !isnothing(state)
-        url *= "?state=" * (state isa Int ? string(state) : join(state, ","))
+        url *= "?state=" * _csv_ints(state)
     end
     response = _elabftw_request(url)
     return _json(response)
@@ -192,7 +192,7 @@ function _finish_entity_step(entity_type::String, id::Int, step_id::Int;
 )
     _check_enabled()
     if !isnothing(finished)
-        steps = _list_entity_steps(entity_type, id)
+        steps = _records(_list_entity_steps(entity_type, id))
         i = findfirst(s -> s["id"] == step_id, steps)
         isnothing(i) && throw(ArgumentError("finish_step: $entity_type $id has no step $step_id"))
         _flag(steps[i], "finished") == finished && return nothing

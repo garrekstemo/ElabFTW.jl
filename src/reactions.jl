@@ -32,26 +32,30 @@ const _REACTION_UNIT_BASIS = Dict(
 # `actual_basis` and rejects a unit of another basis ("The quantity unit does
 # not match its basis."). Fill in the basis implied by the unit when it is
 # missing, so `planned_unit="mL"` alone works.
-function _infer_reaction_basis!(c::AbstractDict)
+# `c` has String keys; `_check_reaction_components` makes such a copy.
+function _infer_reaction_basis!(c::Dict{String, Any})
     for phase in ("planned", "actual")
         ukey, bkey = "$(phase)_unit", "$(phase)_basis"
-        unit = get(c, ukey, get(c, Symbol(ukey), nothing))
-        (isnothing(unit) || haskey(c, bkey) || haskey(c, Symbol(bkey))) && continue
+        unit = get(c, ukey, nothing)
+        (isnothing(unit) || !isnothing(get(c, bkey, nothing))) && continue
         basis = get(_REACTION_UNIT_BASIS, String(unit), nothing)
-        isnothing(basis) || (c[c isa AbstractDict{String} ? bkey : Symbol(bkey)] = basis)
+        isnothing(basis) || (c[bkey] = basis)
     end
     return c
 end
 
 function _check_reaction_components(fname::String, components)
+    components isa Union{AbstractVector, Tuple} ||
+        throw(ArgumentError("$fname: components must be a list, got $(typeof(components))"))
     out = Any[]
     for c in components
         role = c isa NamedTuple ? get(c, :role, nothing) : get(c, "role", get(c, :role, nothing))
         isnothing(role) || _check_reaction_role(fname, role)
-        if c isa NamedTuple
-            c = Dict{String, Any}(String(k) => v for (k, v) in pairs(c))
+        # A copy: a basis added to the caller's own component would be wrong as
+        # soon as they change its unit and send it again.
+        if c isa Union{NamedTuple, AbstractDict}
+            c = _infer_reaction_basis!(Dict{String, Any}(String(k) => v for (k, v) in pairs(c)))
         end
-        c isa AbstractDict && _infer_reaction_basis!(c)
         push!(out, c)
     end
     return out
@@ -280,7 +284,9 @@ function update_reaction(entity_type::Symbol, id::Int, reaction_id::Int;
     haskey(payload, "components") &&
         (payload["components"] = _check_reaction_components("update_reaction", payload["components"]))
     if isnothing(version)
-        version = get_reaction(entity_type, id, reaction_id)["version"]
+        current = get_reaction(entity_type, id, reaction_id)
+        version = current isa AbstractDict ? get(current, "version", nothing) : nothing
+        version isa Integer || throw(ParseError("update_reaction: the server sent no version"))
     end
     payload["version"] = Int(version)
     url = "$(_reactions_url(etype, id))/$reaction_id"
@@ -365,6 +371,7 @@ function download_reaction_preview(entity_type::Symbol, id::Int, reaction_id::In
     etype = _check_reaction_entity_type("download_reaction_preview", entity_type)
     url = "$(_reactions_url(etype, id))/$reaction_id?format=binary"
     response = _elabftw_request(url; accept="image/png")
+    _check_made_file(response, "png")
     _atomic_write(filepath, response.body)
     return filepath
 end

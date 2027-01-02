@@ -60,13 +60,24 @@ function _patch_action(
     return _json(response)
 end
 
-# Toggle the lock, or with `locked` given, toggle only if the state differs.
+# Toggle the lock, or with `locked` given, ask for that state. The server's
+# "force" actions set a state with the same permission checks as the toggle, so two
+# scripts doing this at the same time cannot undo each other.
 function _lock_entity(entity_type::Symbol, id::Int, locked::Union{Bool, Nothing})
     if !isnothing(locked)
         entity = _get_entity(String(entity_type), id)
         _flag(entity, "locked") == locked && return entity
+        return _patch_action(entity_type, id, locked ? "forcelock" : "forceunlock")
     end
     return _patch_action(entity_type, id, "lock")
+end
+
+# The answer is not read: whoever gives an entry away may not be allowed to read
+# it afterwards.
+function _transfer_owner(etype::String, id::Int, userid::Int, team::Int)
+    _check_enabled()
+    _elabftw_patch("$(_elabftw_config.url)/api/v2/$etype/$id",
+        Dict{String, Any}("action" => "updateowner", "userid" => userid, "team" => team))
 end
 
 """
@@ -240,7 +251,7 @@ transfer_experiment_owner(42; userid=21, team=5)
 ```
 """
 function transfer_experiment_owner(id::Int; userid::Int, team::Int)
-    _patch_action(:experiments, id, "updateowner"; userid=userid, team=team)
+    _transfer_owner("experiments", id, userid, team)
     return nothing
 end
 
@@ -251,6 +262,6 @@ Transfer ownership of an item (resource). Returns `nothing`. See
 [`transfer_experiment_owner`](@ref).
 """
 function transfer_item_owner(id::Int; userid::Int, team::Int)
-    _patch_action(:items, id, "updateowner"; userid=userid, team=team)
+    _transfer_owner("items", id, userid, team)
     return nothing
 end

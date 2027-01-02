@@ -78,16 +78,20 @@ function measurement_fields(entry::AbstractDict; include::Regex=MEASUREMENT_FIEL
     return sort!(out; by=x -> x.name)
 end
 
-_cell_text(html) = strip(replace(replace(html, r"<[^>]*>" => " "),
-    "&nbsp;" => " ", "&amp;" => "&", "&lt;" => "<", "&gt;" => ">", "&#39;" => "'", "&quot;" => "\"",
+_cell_text(html) = strip(replace(replace(replace(html, r"<[^>]*>" => " "),
+    "&nbsp;" => " ", "&amp;" => "&", "&lt;" => "<", "&gt;" => ">", "&#39;" => "'", "&quot;" => "\""),
     r"\s+" => " "))
 
-function _table_rows(body::AbstractString)
+# With `merged=true`, a cell that spans several columns is repeated for each, so that
+# cells of different rows with the same index are in the same column.
+function _table_rows(body::AbstractString; merged::Bool=false)
+    span(cell) = merged ? parse(Int, something(match(r"^<[^>]*\bcolspan\s*=\s*[\"']?(\d{1,3})"i, cell), ["1"])[1]) : 1
     tables = Vector{Vector{String}}[]
     for t in eachmatch(r"<table\b.*?</table>"si, body)
         rows = Vector{String}[]
         for r in eachmatch(r"<tr\b.*?</tr>"si, t.match)
-            push!(rows, [String(_cell_text(c.captures[1])) for c in eachmatch(r"<t[dh]\b[^>]*>(.*?)</t[dh]>"si, r.match)])
+            push!(rows, [String(_cell_text(c.captures[1])) for c in eachmatch(r"<t[dh]\b[^>]*>(.*?)</t[dh]>"si, r.match)
+                         for _ in 1:span(c.match)])
         end
         push!(tables, rows)
     end
@@ -117,13 +121,16 @@ function form_fields(body::AbstractString, keys)
     isempty(want) && return out
     seen = Set{String}()
     add!(k, v) = (k in want && !(k in seen) && !isempty(v)) && (push!(seen, k); push!(out, (name=k, value=v, unit=nothing)))
-    for rows in _table_rows(body)
+    for (rows, wide) in zip(_table_rows(body), _table_rows(body; merged=true))
         keyrow = findfirst(r -> !isempty(r) && r[1] == "metadata_key", rows)
         if keyrow !== nothing
-            valrow = findfirst(r -> !isempty(r) && occursin(r"記入欄|entry field"i, r[1]), rows)
+            valrow = findfirst(r -> !isempty(r) && occursin(r"記入欄|entry field"i, r[1]) &&
+                               !occursin(r"^\s*example"i, r[1]), rows)
             valrow === nothing && continue
-            ks, vs = rows[keyrow], rows[valrow]
-            for j in 2:min(length(ks), length(vs))
+            ks, vs = wide[keyrow], wide[valrow]
+            # With cells missing or merged downwards, a value could end up under the wrong key
+            length(ks) == length(vs) || continue
+            for j in 2:length(ks)
                 add!(ks[j], vs[j])
             end
         else
@@ -199,6 +206,7 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
     if fields
         url = "$(_elabftw_config.url)/api/v2/$entity_type/$id"
         entry = _json(_elabftw_request(url))
+        entry isa AbstractDict || throw(ParseError("expected an entry, got a list"))
         title = get(entry, "title", nothing)
         category = get(entry, "category_title", nothing)
         for l in something(get(entry, "items_links", nothing), Any[])
@@ -208,7 +216,8 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
         found = measurement_fields(entry; include=include, exclude=exclude, keys=keys)
         body = get(entry, "body", nothing)
         form = form_fields(body isa AbstractString ? body : nothing, form_keys)
-        uploads = something(get(entry, "uploads", nothing), Any[])
+        uploads = get(entry, "uploads", nothing)
+        isnothing(uploads) && (uploads = _list_entity_uploads(entity_type, id))
         entry = nothing
     else
         uploads = _list_entity_uploads(entity_type, id)
@@ -220,9 +229,10 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
     seen = Set{String}()
     # By id, so that which of two same-named files gets the prefix does not
     # depend on the order the server lists them in.
-    for u in sort(collect(uploads); by=u -> Int(u["id"]))
+    for u in sort(collect(_records(uploads)); by=u -> Int(u["id"]))
         get(u, "state", 1) == 1 || continue
-        name = String(u["real_name"])
+        name = get(u, "real_name", nothing)
+        name isa AbstractString || throw(ParseError("upload $(u["id"]) has no file name"))
         if !keep(name)
             push!(skipped, name)
             continue
@@ -230,25 +240,32 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
         upload_id = Int(u["id"])
         name = _safe_filename(name)
         # Case is ignored because macOS and Windows file systems ignore it.
-        lowercase(name) in seen && (name = "$(upload_id)_$name")
+        while lowercase(name) in seen
+            name = "$(upload_id)_$name"
+        end
         push!(seen, lowercase(name))
         path = joinpath(dest, name)
         want = _server_sha256(u)
+        size = get(u, "filesize", nothing)
         have = isfile(path) ? bytes2hex(open(SHA.sha256, path)) : nothing
         if isnothing(have) || isnothing(want)
             url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads/$upload_id?format=binary"
-            bytes = _elabftw_request(url; accept="application/octet-stream").body
+            response = _elabftw_request(url; accept="application/octet-stream")
+            isnothing(want) && _check_download(response)
+            bytes = response.body
             got = bytes2hex(SHA.sha256(bytes))
             isnothing(want) || got == want ||
                 throw(ChecksumError("upload $upload_id ($name): downloaded SHA-256 differs from the server's"))
-            isnothing(have) && _atomic_write(path, bytes)
+            # Without a hash, the size still catches a cut-off download
+            isnothing(want) && size isa Integer && size != length(bytes) &&
+                throw(ChecksumError("upload $upload_id ($name): got $(length(bytes)) bytes, the server lists $size"))
+            isnothing(have) && _atomic_write(path, bytes; overwrite=false)
             want_local = got
         else
             want_local = want
         end
         isnothing(have) || have == want_local ||
             throw(ChecksumError("$path exists with different content than upload $upload_id; not overwritten"))
-        size = get(u, "filesize", nothing)
         push!(files, (path=path, name=name, upload_id=upload_id,
                       filesize=size isa Integer ? Int(size) : nothing,
                       sha256=want_local, verified=!isnothing(want)))

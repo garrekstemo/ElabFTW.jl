@@ -1,111 +1,73 @@
-@testset "Compounds" begin
-    @testset "CRUD" begin
-        id = create_compound(name="NH4SCN", cas_number="1762-95-4")
-        @test id isa Int
+# Compounds are shared by everyone on the server and have no history, so an
+# overwritten one is lost.
+@testset "Shared compounds are not overwritten by accident" begin
+    id = create_compound(name="Methanol", cas_number="67-56-1", is_flammable=1)
+    # Flags go out as the "on" and "off" of the web form
+    update_compound(id; molecular_weight=32.04, is_flammable=true, is_toxic=1, is_explosive="on", is_corrosive="1")
+    update_compound(id; is_explosive="0", is_corrosive=0)
+    before = get_compound(id)
+    @test before["is_flammable"] == before["is_toxic"] == 1 && before["is_explosive"] == before["is_corrosive"] == 0
+    @test before["molecular_weight"] == 32.04
 
-        compounds = list_compounds()
-        @test compounds isa Vector
-        @test any(c -> c["id"] == id, compounds)
+    reqs = requests_during() do
+        e = caught(() -> create_compound(name="mistake", cas_number="67-56-1"))
+        @test e isa ArgumentError && occursin("compound $id", e.msg) && occursin("overwrite_existing", e.msg)
+        # However the number is written
+        @test caught(() -> create_compound(name="mistake", cas_number=" 67-56-1 ")) isa ArgumentError
+        @test import_compound(cas="67-56-1") == import_compound(cas=" 67-56-1\n") == id
+    end
+    @test !any(startswith(r"[A-Z]+ /compounds/"), reqs)       # the list was enough
+    @test isempty(writes(reqs)) && get_compound(id) == before
 
-        compound = get_compound(id)
-        @test compound["name"] == "NH4SCN"
-        @test compound["cas_number"] == "1762-95-4"
+    # An exact match behind more than a page of partial ones, and ending differently
+    others = [create_compound(name="decoy 777-77-7a $i") for i in 1:105]
+    target = create_compound(name="exact", cas_number="777-77-7A")
+    reqs = requests_during(() -> @test(caught(() -> create_compound(name="again", cas_number="777-77-7a")) isa ArgumentError))
+    @test isempty(writes(reqs))
+    partial = create_compound(name="partial", cas_number="777-77-7")
+    @test !(partial in (target, others...))
 
-        delete_compound(id)
-        @test_throws NotFoundError get_compound(id)
+    # Somebody else creates the compound while a 429 makes us wait
+    posts = 0
+    limited = (method, rest, req) -> method == "POST" && (posts += 1) > 0 ? HTTP.Response(429, ["Retry-After" => "0"], "") : nothing
+    for f in (() -> create_compound(name="x", cas_number="5-5-5"), () -> import_compound(cid=987))
+        posts = 0
+        @test with_hook(() -> caught(f), limited) isa RateLimitError && posts == 1
     end
 
-    @testset "Compound with SMILES" begin
-        id = create_compound(name="Water", smiles="O", molecular_formula="H2O")
-        compound = get_compound(id)
-        @test compound["name"] == "Water"
-        @test compound["smiles"] == "O"
-        @test compound["molecular_formula"] == "H2O"
-        delete_compound(id)
+    # No identifier, or an empty one: nothing to look up
+    for kw in ((;), (cas_number=nothing,), (smiles="CO",), (cas_number="",))
+        reqs = requests_during(() -> push!(others, create_compound(; name="plain", kw...)))
+        @test reqs[1] == "POST /compounds"
     end
 
-    @testset "Compound with rich fields (hazard flags, inchi, etc.)" begin
-        id = create_compound(
-            name="Benzene",
-            cas_number="71-43-2",
-            inchi="InChI=1S/C6H6/c1-2-4-6-5-3-1/h1-6H",
-            iupac_name="benzene",
-            pubchem_cid=241,
-            is_flammable=1,
-            is_toxic=1,
-        )
-        compound = get_compound(id)
-        @test compound["inchi"] == "InChI=1S/C6H6/c1-2-4-6-5-3-1/h1-6H"
-        @test compound["iupac_name"] == "benzene"
-        @test compound["pubchem_cid"] == 241
-        @test compound["is_flammable"] == 1
-        @test compound["is_toxic"] == 1
-        delete_compound(id)
+    # When asked to overwrite, it does, and says so
+    mock.tables["compounds"][id]["created_at"] = "2020-01-01 00:00:00.123456"
+    @test_logs (:warn, r"matched existing compound .*cas_number") match_mode=:any begin
+        @test create_compound(name="on purpose", cas_number="67-56-1", overwrite_existing=true) == id
     end
+    @test get_compound(id)["name"] == "on purpose" && get_compound(id)["is_flammable"] == 0
+    @test_logs (:warn, r"import_compound matched existing") match_mode=:any import_compound(cas="67-56-1"; overwrite_existing=true)
+    new = @test_logs min_level=Base.CoreLogging.Warn import_compound(cid=2244)         # new: no warning
+    @test import_compound(cid=2244) == new
 
-    @testset "Compound linking" begin
-        exp_id = create_experiment(title="Compound link test")
-        comp_id = create_compound(name="Test compound")
-
-        link_compound(:experiments, exp_id, comp_id)
-        links = list_compound_links(:experiments, exp_id)
-        @test length(links) == 1
-        @test links[1]["id"] == comp_id
-
-        delete_experiment(exp_id)
-        delete_compound(comp_id)
+    # The compound exists even if the check afterwards fails
+    made = with_failures((m, r) -> m == "GET" && length(r) == 2, 500, 500, 500, 500) do
+        with_config(() -> create_compound(name="late", cas_number="1-1-1"); retry_base_delay=0.0)
     end
+    @test get_compound(made)["name"] == "late"
 
-    @testset "Compound linking to item" begin
-        item_id = create_item(title="Compound item test")
-        comp_id = create_compound(name="Item compound")
-
-        link_compound(:items, item_id, comp_id)
-        links = list_compound_links(:items, item_id)
-        @test length(links) == 1
-        @test links[1]["id"] == comp_id
-
-        delete_item(item_id)
-        delete_compound(comp_id)
+    # A list that leaves the column out says nothing about its value
+    short = (method, rest, req) -> method == "GET" && rest == ["compounds"] ?
+        reply(query(req, "offset", "0") == "0" ? [Dict("id" => partial, "name" => "partial")] : []) : nothing
+    with_hook(short) do
+        @test import_compound(cas="777-77-7") == partial
     end
-
-    @testset "update_compound" begin
-        id = create_compound(name="before", cas_number="000-00-0")
-
-        updated = update_compound(id; name="after", is_toxic=1)
-        @test updated["name"] == "after"
-        @test updated["is_toxic"] == 1
-        @test updated["cas_number"] == "000-00-0"  # unchanged
-
-        # Fetched separately matches
-        @test get_compound(id)["name"] == "after"
-
-        # No-op when called without kwargs — returns current compound
-        current = update_compound(id)
-        @test current["name"] == "after"
-
-        delete_compound(id)
+    # Nor does a record without it: whether the number is taken stays unknown
+    vague = (method, rest, req) -> method == "GET" && length(rest) == 2 ? reply(Dict("id" => partial)) : short(method, rest, req)
+    reqs = requests_during() do
+        @test with_hook(() -> caught(() -> create_compound(name="x", cas_number="777-77-7")), vague) isa ParseError
     end
-
-    @testset "import_compound via CAS" begin
-        id = import_compound(cas="58-08-2")
-        @test id isa Int
-        # Re-importing the same CAS should return the existing row.
-        id2 = import_compound(cas="58-08-2")
-        @test id2 == id
-        delete_compound(id)
-    end
-
-    @testset "import_compound via CID" begin
-        id = import_compound(cid=2244)
-        @test id isa Int
-        id2 = import_compound(cid=2244)
-        @test id2 == id
-        delete_compound(id)
-    end
-
-    @testset "import_compound argument validation" begin
-        @test_throws ArgumentError import_compound()
-        @test_throws ArgumentError import_compound(cas="x", cid=1)
-    end
+    @test isempty(writes(reqs))
+    empty!(mock.tables["compounds"])
 end

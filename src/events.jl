@@ -40,8 +40,7 @@ function list_events(; limit::Int=20, offset::Int=0,
     _check_enabled()
     url = "$(_elabftw_config.url)/api/v2/events?limit=$limit&offset=$offset"
     if !isnothing(approval_status)
-        st = approval_status isa Union{Int, AbstractString} ? string(approval_status) :
-             join(approval_status, ",")
+        st = approval_status isa AbstractString ? approval_status : _csv_ints(approval_status)
         url *= "&approval_status=" * HTTP.escapeuri(st)
     end
     isnothing(userid) || (url *= "&userid=$userid")
