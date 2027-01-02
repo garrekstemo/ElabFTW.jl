@@ -27,6 +27,13 @@
     partial = create_compound(name="partial", cas_number="777-77-7")
     @test !(partial in (target, others...))
 
+    # Each identifier the server takes for unique is looked up
+    for key in Symbol.(COMPOUND_KEYS)
+        create_compound(; name="first", key => "only-$key")
+        reqs = requests_during(() -> @test(caught(() -> create_compound(; name="second", key => "only-$key")) isa ArgumentError))
+        @test isempty(writes(reqs))
+    end
+
     # Somebody else creates the compound while a 429 makes us wait
     posts = 0
     limited = (method, rest, req) -> method == "POST" && (posts += 1) > 0 ? HTTP.Response(429, ["Retry-After" => "0"], "") : nothing

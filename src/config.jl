@@ -61,7 +61,14 @@ function _check_url(url::AbstractString, allow_http::Bool)
     lowercase(m.captures[1]) == "https" || isloopback || allow_http || throw(ArgumentError(
         "configure_elabftw: http:// would send the API key unencrypted. Use https://, or pass " *
         "allow_http=true if you trust the network."))
-    return u
+    return _plain_url(u)
+end
+
+# One way to write each address: a marker file made with "https://Lab.example:443" is
+# also the one of "https://lab.example". The path keeps its case.
+function _plain_url(u::AbstractString)
+    u = replace(String(rstrip(u, '/')), r"^https?://[^/]+"i => lowercase)
+    return replace(u, r"^(https://[^/]+):443(?=/|$)" => s"\1", r"^(http://[^/]+):80(?=/|$)" => s"\1")
 end
 
 """

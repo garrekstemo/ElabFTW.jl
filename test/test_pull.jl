@@ -19,6 +19,8 @@
             "dataOwner" => Dict("value" => "A. Person"),
             "contact email" => Dict("value" => "a@example.com", "type" => "email"),
             "remark" => Dict("value" => "free text"),
+            "laser operator" => Dict("value" => "A. Person"),        # looks like a setting, but is a person
+            "sample mass note" => Dict("value" => "ask A. Person"),
             "experimentId" => Dict("value" => "123"),
         ))
         f = measurement_fields(Dict("metadata" => JSON.json(md)))
@@ -59,6 +61,25 @@
         @test value("<table><tr><td>metadata_key</td><td colspan='2'>sample</td><td>power</td><td>time</td><td>notes</td></tr>" *
                     "<tr><td>Entry field</td><td>S1</td><td>S2</td><td>50</td><td colspan=2>10 min</td></tr></table>") == ["50"]
         @test isempty(value(replace(merged, " colspan=\"2\"" => "")))
+
+        # Cells merged downwards: each row has the value, and the notes stay notes
+        down = "<table><tr><td>Sample</td><td>t</td><td rowspan=\"3\">25</td><td>Measured</td></tr>" *
+               "<tr><td>Reference</td><td>tRef</td><td>Room temperature</td></tr>" *
+               "<tr><td>Air</td><td>tAir</td><td>n</td></tr><tr><td>Other</td><td>tOther</td><td>30</td><td>n</td></tr></table>"
+        @test [x.name => x.value for x in form_fields(down, ["t", "tRef", "tAir", "tOther"])] ==
+              ["t" => "25", "tAir" => "25", "tOther" => "30", "tRef" => "25"]
+
+        # Merged in both directions; "0" means down to the end of the table
+        both = "<table><tr><td colspan=\"2\">Sample</td><td>25</td><td rowspan=\"2\">Check probe</td></tr>" *
+               "<tr><td>Reference</td><td>tRef</td><td>30</td></tr></table>"
+        @test only(form_fields(both, ["tRef"])).value == "30"
+        group = "<table><tr><td rowspan=\"0\">Laser</td><td>w</td><td>355 nm</td></tr><tr><td>p</td><td>15 mW</td><td>n</td></tr></table>"
+        @test [x.value for x in form_fields(group, ["w", "p"])] == ["15 mW", "355 nm"]
+
+        # A short row in between does not end the merged cell
+        short = "<table><tr><td>S</td><td>t</td><td rowspan=\"3\">25</td><td>n</td></tr><tr><td>Reference</td></tr>" *
+                "<tr><td>Air</td><td>tAir</td><td>Room temperature</td></tr></table>"
+        @test only(form_fields(short, ["tAir"])).value == "25"
 
         sideways = """
         <table><tr><td>項目</td><td>形状・サイズ / shape-size</td><td>測定元素・軌道 /Element-orbital</td><td>氏名 / Name</td></tr>
@@ -165,7 +186,8 @@
         set(up(1, "y.csv", good; hash=nothing, filesize=100))
         @test caught(() -> list(dest)) isa ChecksumError && readdir(dest) == ["x.csv"]
         set(up(1, "y.csv", good; hash=nothing, filesize=nothing))
-        for page in (HTTP.Response(200, ["Content-Type" => "text/html"], "<html>log in</html>"), HTTP.Response(206, "half"))
+        for page in (HTTP.Response(200, ["Content-Type" => "text/html"], "<html>log in</html>"), HTTP.Response(206, "half"),
+                     HTTP.Response(200, ["Content-Type" => "text/plain"], "Service unavailable"))
             bad = (m, r, req) -> query(req, "format", "") == "binary" ? page : nothing
             @test with_hook(() -> caught(() -> list(dest)), bad) isa ParseError && readdir(dest) == ["x.csv"]
         end
@@ -175,6 +197,10 @@
         meanwhile(m, r, req) = (query(req, "format", "") == "binary" && write(joinpath(dest, "x.csv"), "new data"); nothing)
         @test with_hook(() -> caught(() -> list(dest)), meanwhile) isa ChecksumError
         @test readdir(dest) == ["x.csv"] && read(joinpath(dest, "x.csv"), String) == "new data"
+        # Or it replaces the file that is being compared
+        dest = mktempdir(); write(joinpath(dest, "x.csv"), good); set(up(1, "x.csv", good; hash=nothing))
+        @test with_hook(() -> caught(() -> list(dest)), meanwhile) isa ChecksumError
+        @test read(joinpath(dest, "x.csv"), String) == "new data"
         # Files of an item
         item = create_item(title="sample"); f = joinpath(mktempdir(), "i.csv"); write(f, "item data")
         upload_to_item(item, f)

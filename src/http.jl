@@ -55,6 +55,9 @@ end
 
 function _parse_id_from_response(response)::Int
     location = HTTP.header(response, "Location", "")
+    # The number in an address outside the API, such as a proxy's "/jobs/42", is no ID
+    isempty(location) || occursin(r"^[^?#]*/api/v2/", location) ||
+        throw(ParseError("the Location of the answer is not in the eLabFTW API: $(_redact(location))"))
     if isempty(location)
         body = _json(response)
         id = body isa AbstractDict ? get(body, "id", nothing) : nothing
@@ -130,6 +133,9 @@ function _run_with_retry(do_request, method::String, url::String; retry::Bool=tr
         end
         status = Int(response.status)
         if status < 300
+            # 202 (accepted): something in between has put the request aside for later
+            status == 202 && throw(ParseError(
+                "the $method to $url was only queued (status 202); there is no result yet"))
             # A login or maintenance page with status 200 would otherwise pass
             # for a write that went through.
             # The server answers a POST with 201 (created), a Location or a record;
@@ -194,13 +200,44 @@ function _check_download(response)
     return nothing
 end
 
+# The server names every attachment and every CSV export in Content-Disposition. The
+# contents cannot tell them from a plain-text message of a proxy, so this has to.
+function _check_named(response)
+    _check_download(response)
+    occursin("filename", HTTP.header(response, "Content-Disposition", "")) ||
+        throw(ParseError("expected a file, got an answer without a file name; nothing was saved"))
+    return nothing
+end
+
 # First bytes of the formats the server makes. CSV has none.
 const _FILE_START = Dict("pdf" => "%PDF", "pdfa" => "%PDF", "qrpdf" => "%PDF", "png" => "\x89PNG",
-    "qrpng" => "\x89PNG", "eln" => "PK", "elnhtml" => "PK", "zip" => "PK", "zipa" => "PK", "qrsvg" => "<")
+    "qrpng" => "\x89PNG", "eln" => "PK", "zip" => "PK", "zipa" => "PK", "qrsvg" => "<")
+
+# Whether a file is complete, judged by how its format ends
+function _is_whole(format::AbstractString, bytes::AbstractVector{UInt8})
+    text = String(copy(bytes[max(1, end - 1023):end]))
+    start = get(_FILE_START, format, "")
+    start == "%PDF" && return occursin("%%EOF", text)
+    start == "\x89PNG" && return endswith(text, "IEND\xaeB`\x82")
+    format == "qrsvg" && return endswith(rstrip(text), "</svg>")
+    start == "PK" || return true
+    # The last record of a zip file has 22 bytes and a comment, whose length it gives
+    at = findlast(b"PK\x05\x06", bytes)
+    isnothing(at) && return false
+    left = length(bytes) - first(at) + 1
+    return left >= 22 && left == 22 + bytes[first(at)+20] + 256 * bytes[first(at)+21]
+end
 
 # A file the server makes itself is never empty, and only JSON if asked for.
 function _check_made_file(response, format::AbstractString)
-    _check_download(response)
+    if format == "elnhtml"
+        # This one is a web page, sent without a file name. A login page lacks the record.
+        page = _safe_body(response)
+        Int(response.status) == 200 && occursin("application/ld+json", page) && endswith(rstrip(page), r"</html>"i) ||
+            throw(ParseError("the answer is not a complete elnhtml file; nothing was saved"))
+        return nothing
+    end
+    format == "csv" ? _check_named(response) : _check_download(response)
     isempty(response.body) && throw(ParseError("expected a $format file, got an empty answer; nothing was saved"))
     format == "json" || !startswith(HTTP.header(response, "Content-Type", ""), "application/json") ||
         throw(ParseError("expected a $format file, got a JSON record; nothing was saved"))
@@ -208,6 +245,8 @@ function _check_made_file(response, format::AbstractString)
     start = codeunits(get(_FILE_START, format, ""))
     response.body[1:min(end, length(start))] == start ||
         throw(ParseError("the answer is not a $format file; nothing was saved"))
+    _is_whole(format, response.body) ||
+        throw(ParseError("the $format file is cut off; nothing was saved"))
     return nothing
 end
 
@@ -366,7 +405,7 @@ function _atomic_write(path::AbstractString, bytes; overwrite::Bool=true)
     mkpath(dir)
     tmp = tempname(dir; cleanup=false)
     try
-        write(tmp, bytes)
+        write(tmp, bytes) == sizeof(bytes) || error("could not write all of $path; is the disk full?")
         # A file that only its owner may read stays that way
         old = stat(path)
         isfile(old) && chmod(tmp, filemode(old) & 0o777)

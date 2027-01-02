@@ -14,6 +14,22 @@
             @test get_experiment(a)["body"] == "2"
             @test JSON.parsefile(marker)["id"] == b            # where versions up to 0.4 look
 
+            # The same server, written differently
+            port = mock.port
+            for url in ("HTTP://127.0.0.1:$port", "http://127.0.0.1:$port/")
+                write(marker, JSON.json(Dict("entries" => [Dict("id" => a, "title" => "A", "url" => url)])))
+                @test log_to_elab(title="A") == a
+            end
+            # Two experiments for one title, as after merging two folders: neither is changed
+            both = [Dict("id" => i, "title" => "A", "url" => ElabFTW._elabftw_config.url) for i in (a, b)]
+            old_format = Dict("id" => b, "title" => "A")
+            for entries in (both, [both[1], old_format], [old_format, both[1]])
+                write(marker, JSON.json(Dict("entries" => entries)))
+                @test isempty(requests_during(() -> @test(caught(() -> log_to_elab(title="A", body="x")) isa ParseError)))
+            end
+            write(marker, JSON.json(Dict("entries" => both[[1, 1]])))
+            @test log_to_elab(title="A") == a
+
             # An ID from another server means nothing on this one, and is kept for when it is used again
             elsewhere = Dict("id" => a, "title" => "A", "url" => "https://other.example.com")
             write(marker, JSON.json(Dict("id" => a, "title" => "A", "entries" => [elsewhere])))
@@ -123,7 +139,24 @@
                 reqs = requests_during(() -> @test(caught(() -> log_to_elab(title="C", attachments=bad)) isa ArgumentError))
                 @test isempty(reqs)
             end
+            chmod(f, 0o000)                                                # the script may not read it
+            isnothing(caught(() -> read(f))) || @test isempty(requests_during(() -> @test(caught(() -> log_to_elab(title="C", attachments=[f])) isa ArgumentError)))
+            chmod(f, 0o600)
+            # A proxy that only queues the request: its job number is no experiment
+            queued = (_, _, _) -> HTTP.Response(202, ["Location" => "/jobs/42"], "")
+            reqs = requests_during(() -> @test(with_hook(() -> caught(() -> log_to_elab(title="C", attachments=[f])), queued) isa ParseError))
+            @test length(reqs) == 1
             @test !isfile(joinpath(dir, ".elab_id"))
+        end
+    end
+
+    @testset "A failed rerun never leaves fewer tags" begin
+        as_script() do dir
+            id = log_to_elab(title="T", tags=["calibration"])
+            with_failures((m, r) -> m == "POST" && "tags" in r, 403) do
+                @test caught(() -> log_to_elab(title="T", tags=["validated"])) isa ElabFTWError
+            end
+            @test tag_names(id) == ["calibration"]
         end
     end
 
@@ -139,7 +172,7 @@
             @test get_experiment(id)["body"] == "text"                   # no body given: kept
             put(dir, "a.csv", "changed")
             reqs = writes(requests_during(() -> run(tags=["t2", "t3"])))
-            @test first.(split.(reqs)) == ["PATCH", "POST", "PATCH", "POST"]       # nothing is deleted
+            @test first.(split.(reqs)) == ["PATCH", "POST", "POST", "PATCH"]       # new tags first; nothing is deleted
             @test tag_names(id) == ["t2", "t3"]
             # Files added by hand in eLabFTW stay
             @test files(id) == ["a.csv" => "changed", "b.csv" => "2", "by hand.txt" => "x"]
@@ -182,6 +215,10 @@
                 id = run()
                 @test tag_names(id) == want && files(id) == ["cal.csv" => "new"]
                 @test run() == id && tag_names(id) == want && files(id) == ["cal.csv" => "new"]
+                # A file added by hand later is not the template's
+                upload_to_experiment(id, put(mktempdir(), "fit.csv", "by hand"))
+                log_to_elab(title=title, template=full, attachments=[put(dir, "fit.csv", "script")])
+                @test issubset(["fit.csv" => "by hand", "fit.csv" => "script"], files(id))
             end
         end
         # PHP writes an empty object as a list
@@ -280,6 +317,10 @@
             log_to_elab(title="G", attachments=[f])
             @test ("by hand", 1) in all_files() && ("new", 2) in all_files() && ("newer", 1) in all_files()
             @test length(all_files()) == 4
+            # Also if the script never attached a file of that name before
+            upload_to_experiment(id, put(mktempdir(), "b.csv", "also by hand"))
+            log_to_elab(title="G", attachments=[put(dir, "b.csv", "script")])
+            @test issubset([("also by hand", 1), ("script", 1)], all_files())
         end
     end
     empty!(experiments()); empty!(mock.tables["experiments_templates"])

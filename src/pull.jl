@@ -82,16 +82,39 @@ _cell_text(html) = strip(replace(replace(replace(html, r"<[^>]*>" => " "),
     "&nbsp;" => " ", "&amp;" => "&", "&lt;" => "<", "&gt;" => ">", "&#39;" => "'", "&quot;" => "\""),
     r"\s+" => " "))
 
-# With `merged=true`, a cell that spans several columns is repeated for each, so that
-# cells of different rows with the same index are in the same column.
+# A cell that spans several rows is repeated in each of them. With `merged=true`, one
+# that spans several columns is repeated for each as well, so that cells of different
+# rows with the same index are in the same column.
 function _table_rows(body::AbstractString; merged::Bool=false)
-    span(cell) = merged ? parse(Int, something(match(r"^<[^>]*\bcolspan\s*=\s*[\"']?(\d{1,3})"i, cell), ["1"])[1]) : 1
+    span(cell, what) = parse(Int, something(match(Regex("^<[^>]*\\b$(what)span\\s*=\\s*[\"']?(\\d{1,3})", "i"), cell), ["1"])[1])
     tables = Vector{Vector{String}}[]
     for t in eachmatch(r"<table\b.*?</table>"si, body)
         rows = Vector{String}[]
+        # Column => cell and number of rows still to fill. A cell is its text and whether
+        # it only continues the one to its left.
+        above = Dict{Int, Tuple{Tuple{String, Bool}, Int}}()
         for r in eachmatch(r"<tr\b.*?</tr>"si, t.match)
-            push!(rows, [String(_cell_text(c.captures[1])) for c in eachmatch(r"<t[dh]\b[^>]*>(.*?)</t[dh]>"si, r.match)
-                         for _ in 1:span(c.match)])
+            row = Tuple{String, Bool}[]
+            below = empty(above)
+            place!(cell, n) = (push!(row, cell); n > 1 && (below[length(row)] = (cell, n - 1)))
+            fill_from_above!() = while haskey(above, length(row) + 1)
+                place!(pop!(above, length(row) + 1)...)
+            end
+            for c in eachmatch(r"<t[dh]\b[^>]*>(.*?)</t[dh]>"si, r.match)
+                text = String(_cell_text(c.captures[1]))
+                down = span(c.match, "row")
+                for k in 1:max(1, span(c.match, "col"))
+                    fill_from_above!()
+                    place!((text, k > 1), down == 0 ? typemax(Int) : down)      # 0: to the end of the table
+                end
+            end
+            fill_from_above!()
+            # Cells further right than this row goes still count for the next one
+            for (j, (cell, n)) in above
+                n > 1 && (below[j] = (cell, n - 1))
+            end
+            above = below
+            push!(rows, [text for (text, continued) in row if merged || !continued])
         end
         push!(tables, rows)
     end
@@ -251,8 +274,10 @@ function _pull_entity_files(entity_type::String, id::Int, dest::AbstractString;
         if isnothing(have) || isnothing(want)
             url = "$(_elabftw_config.url)/api/v2/$entity_type/$id/uploads/$upload_id?format=binary"
             response = _elabftw_request(url; accept="application/octet-stream")
-            isnothing(want) && _check_download(response)
+            isnothing(want) && _check_named(response)
             bytes = response.body
+            # The local file may have changed during the download
+            isnothing(have) || (have = isfile(path) ? bytes2hex(open(SHA.sha256, path)) : "")
             got = bytes2hex(SHA.sha256(bytes))
             isnothing(want) || got == want ||
                 throw(ChecksumError("upload $upload_id ($name): downloaded SHA-256 differs from the server's"))

@@ -15,7 +15,7 @@ function _tag_entity(entity_type::String, id::Int, tag::String)
 end
 
 function _tag_entity(entity_type::String, id::Int, tags::Vector{String})
-    for tag in tags
+    for tag in unique(tags)
         _tag_entity(entity_type, id, tag)
     end
     return nothing
