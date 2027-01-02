@@ -107,9 +107,13 @@ function route(m::Mock, method, rest, req)
     return reply(visible(entry))
 end
 
+# Compounds::UNIQUE_KEYS of the server, version 6.1
+const COMPOUND_KEYS = split("cas_number chebi_id chembl_id dea_number drugbank_id dsstox_id ec_number hmdb_id inchi_key kegg_id " *
+    "metabolomics_wb_id nci_code nikkaji_number pharmgkb_id pharos_ligand_id pubchem_cid rxcui unii wikidata wikipedia")
+
 function search(name, table, req)
     q = lowercase(query(req, "q", ""))
-    keys = name == "compounds" ? ("name", "cas_number", "pubchem_cid") : ("title",)
+    keys = name == "compounds" ? ("name", COMPOUND_KEYS...) : ("title",)
     tags = [p.second for p in query(req) if p.first == "tags[]"]
     hits = [e for e in values(table)
             if any(k -> occursin(q, lowercase(string(get(e, k, "")))), keys) &&
@@ -153,7 +157,7 @@ function create_compound!(m, data)
             "pubchem_cid" => data["cid"] : "cas_number" => data["cas"])
     end
     same(c, k) = !(get(data, k, nothing) in (nothing, "")) && lowercase(string(get(c, k, ""))) == lowercase(string(data[k]))
-    old = [c for c in values(table) if same(c, "cas_number") || same(c, "pubchem_cid")]
+    old = [c for c in values(table) if any(k -> same(c, k), COMPOUND_KEYS)]
     now = Dates.format(Dates.now(), "yyyy-mm-dd HH:MM:SS")
     id = isempty(old) ? new_id!(m) : only(old)["id"]
     c = get!(table, id, Dict{String, Any}("id" => id, "created_at" => now,

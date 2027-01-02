@@ -33,6 +33,12 @@
             @test state() == before                       # a rejected call changes nothing
         end
 
+        @testset "A relative cache folder stays where it was after a cd" begin
+            here, there = realpath(mktempdir()), mktempdir()
+            cd(() -> configure(; cache_dir="cache"), here)
+            @test cd(() -> cfg.cache_dir, there) == joinpath(here, "cache")
+        end
+
         @testset "Settings are stored, and defaults are safe" begin
             dir = joinpath(mktempdir(), "new", "cache")
             configure_elabftw(; good..., api_key=" key-456\n", cache_dir=dir, max_retries=7,

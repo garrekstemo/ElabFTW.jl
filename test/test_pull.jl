@@ -19,6 +19,8 @@
             "dataOwner" => Dict("value" => "A. Person"),
             "contact email" => Dict("value" => "a@example.com", "type" => "email"),
             "remark" => Dict("value" => "free text"),
+            "laser operator" => Dict("value" => "A. Person"),        # looks like a setting, but is a person
+            "sample mass note" => Dict("value" => "ask A. Person"),
             "experimentId" => Dict("value" => "123"),
         ))
         f = measurement_fields(Dict("metadata" => JSON.json(md)))

@@ -100,6 +100,11 @@
         # Nobody is listening: nothing was sent, so nothing can have been applied
         e = with_config(() -> caught(update_it); url="http://127.0.0.1:1")
         @test e isa NetworkError && !occursin("may still", sprint(showerror, e))
+        # HTTP.jl's own errors hold the request with its headers; the key must not come along
+        cut = with_raw_server(get_it, "")[1]
+        for err in (e, cut)
+            @test err isa NetworkError && !occursin("mock-api-key", sprint(show, err) * sprint(showerror, err) * sprint(dump, err))
+        end
     end
 
     @testset "A server that stops answering" begin
