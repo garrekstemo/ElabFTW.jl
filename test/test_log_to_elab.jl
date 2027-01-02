@@ -22,8 +22,11 @@
             end
             # Two experiments for one title, as after merging two folders: neither is changed
             both = [Dict("id" => i, "title" => "A", "url" => ElabFTW._elabftw_config.url) for i in (a, b)]
-            write(marker, JSON.json(Dict("entries" => both)))
-            @test isempty(requests_during(() -> @test(caught(() -> log_to_elab(title="A", body="x")) isa ParseError)))
+            old_format = Dict("id" => b, "title" => "A")
+            for entries in (both, [both[1], old_format], [old_format, both[1]])
+                write(marker, JSON.json(Dict("entries" => entries)))
+                @test isempty(requests_during(() -> @test(caught(() -> log_to_elab(title="A", body="x")) isa ParseError)))
+            end
             write(marker, JSON.json(Dict("entries" => both[[1, 1]])))
             @test log_to_elab(title="A") == a
 

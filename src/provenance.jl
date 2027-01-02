@@ -33,9 +33,6 @@ function _read_elab_entries(path::String)
         all(r -> _is_id(r["id"]), rows) || error("an ID is not a positive whole number")
         entries = [Dict{String, Any}("id" => r["id"], "title" => String(r["title"]),
             "url" => isnothing(get(r, "url", nothing)) ? nothing : _plain_url(r["url"])) for r in rows]
-        # As after merging the files of two folders. Either one could be the wrong one.
-        allunique((e["title"], e["url"]) for e in unique(entries)) ||
-            error("two experiments have the same title and server")
         return entries
     catch e
         e isa InterruptException && rethrow()
@@ -49,9 +46,12 @@ end
 function _read_elab_id(title::String)
     path = _elab_id_path()
     isnothing(path) && return nothing
-    for e in _read_elab_entries(path)
-        # IDs only mean something on the server that issued them.
-        e["title"] == title && e["url"] in (nothing, _elabftw_config.url) || continue
+    # IDs only mean something on the server that issued them.
+    mine = filter(e -> e["title"] == title && e["url"] in (nothing, _elabftw_config.url), _read_elab_entries(path))
+    # As after merging the files of two folders. Either one could be the wrong one.
+    allequal(e["id"] for e in mine) || throw(ParseError("$path links \"$title\" to more than one " *
+        "experiment ($(join(unique(e["id"] for e in mine), ", "))). Remove the wrong ones."))
+    for e in mine
         # Files of versions up to 0.4 do not say which server that was.
         isnothing(e["url"]) && get(_get_entity("experiments", e["id"]), "title", nothing) != title &&
             throw(ParseError("$path links \"$title\" to experiment $(e["id"]), but on " *

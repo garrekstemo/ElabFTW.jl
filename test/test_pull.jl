@@ -76,6 +76,11 @@
         group = "<table><tr><td rowspan=\"0\">Laser</td><td>w</td><td>355 nm</td></tr><tr><td>p</td><td>15 mW</td><td>n</td></tr></table>"
         @test [x.value for x in form_fields(group, ["w", "p"])] == ["15 mW", "355 nm"]
 
+        # A short row in between does not end the merged cell
+        short = "<table><tr><td>S</td><td>t</td><td rowspan=\"3\">25</td><td>n</td></tr><tr><td>Reference</td></tr>" *
+                "<tr><td>Air</td><td>tAir</td><td>Room temperature</td></tr></table>"
+        @test only(form_fields(short, ["tAir"])).value == "25"
+
         sideways = """
         <table><tr><td>項目</td><td>形状・サイズ / shape-size</td><td>測定元素・軌道 /Element-orbital</td><td>氏名 / Name</td></tr>
         <tr><td>metadata_key</td><td>shapeAndSize</td><td>elementOrbital</td><td>userName</td></tr>
@@ -181,7 +186,8 @@
         set(up(1, "y.csv", good; hash=nothing, filesize=100))
         @test caught(() -> list(dest)) isa ChecksumError && readdir(dest) == ["x.csv"]
         set(up(1, "y.csv", good; hash=nothing, filesize=nothing))
-        for page in (HTTP.Response(200, ["Content-Type" => "text/html"], "<html>log in</html>"), HTTP.Response(206, "half"))
+        for page in (HTTP.Response(200, ["Content-Type" => "text/html"], "<html>log in</html>"), HTTP.Response(206, "half"),
+                     HTTP.Response(200, ["Content-Type" => "text/plain"], "Service unavailable"))
             bad = (m, r, req) -> query(req, "format", "") == "binary" ? page : nothing
             @test with_hook(() -> caught(() -> list(dest)), bad) isa ParseError && readdir(dest) == ["x.csv"]
         end

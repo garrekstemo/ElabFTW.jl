@@ -109,6 +109,10 @@ function _table_rows(body::AbstractString; merged::Bool=false)
                 end
             end
             fill_from_above!()
+            # Cells further right than this row goes still count for the next one
+            for (j, (cell, n)) in above
+                n > 1 && (below[j] = (cell, n - 1))
+            end
             above = below
             push!(rows, [text for (text, continued) in row if merged || !continued])
         end
