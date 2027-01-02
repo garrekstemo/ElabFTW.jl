@@ -8,6 +8,12 @@ and this project adheres to
 
 ## [Unreleased]
 
+## [0.6.0] - 2027-01-02
+
+Fixes what a new test suite and several independent reviews found: writes that could
+reach the wrong entry, files saved incomplete, and values read from the wrong cell.
+Minor version bump because of the changes listed first.
+
 ### Changed (may need action)
 
 - `log_to_elab` leaves the tags alone if `tags` is not given. A rerun used to
@@ -476,6 +482,7 @@ First release.
   CI, and a monthly CI drift check against the vendored upstream OpenAPI spec
   (`upstream/openapi.yaml`, eLabFTW 5.5.12).
 
+[0.6.0]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.6.0
 [0.5.0]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.5.0
 [0.4.0]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.4.0
 [0.3.3]: https://github.com/garrekstemo/ElabFTW.jl/releases/tag/v0.3.3
